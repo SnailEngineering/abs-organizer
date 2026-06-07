@@ -144,7 +144,11 @@ export default function App() {
         />
       )}
       {view === 'scanning' && (
-        <ScanView scanProgress={scanProgress} metadataProgress={metadataProgress} />
+        <ScanView
+          scanProgress={scanProgress}
+          metadataProgress={metadataProgress}
+          onCancel={() => window.electron.cancelScan()}
+        />
       )}
       {view === 'library' && (
         <LibraryView
