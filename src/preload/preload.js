@@ -1,0 +1,33 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('electron', {
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: settings => ipcRenderer.invoke('settings:set', settings),
+
+  openFolderDialog: () => ipcRenderer.invoke('dialog:open-folder'),
+
+  scanLibrary: libraryPath => ipcRenderer.invoke('library:scan', libraryPath),
+  cancelScan: () => ipcRenderer.invoke('library:cancel'),
+
+  executeProposals: approved => ipcRenderer.invoke('proposals:execute', approved),
+
+  onScanProgress: callback => {
+    const handler = (_, data) => callback(data)
+    ipcRenderer.on('scan:progress', handler)
+    return () => ipcRenderer.removeListener('scan:progress', handler)
+  },
+  onMetadataProgress: callback => {
+    const handler = (_, data) => callback(data)
+    ipcRenderer.on('metadata:progress', handler)
+    return () => ipcRenderer.removeListener('metadata:progress', handler)
+  },
+  onExecuteProgress: callback => {
+    const handler = (_, data) => callback(data)
+    ipcRenderer.on('execute:progress', handler)
+    return () => ipcRenderer.removeListener('execute:progress', handler)
+  },
+
+  getSession: () => ipcRenderer.invoke('session:get'),
+  clearSession: () => ipcRenderer.invoke('session:clear'),
+  saveApproved: paths => ipcRenderer.invoke('session:save-approved', paths),
+})

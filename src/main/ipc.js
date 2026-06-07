@@ -1,0 +1,200 @@
+const { ipcMain, dialog, app } = require('electron')
+const path = require('path')
+const fs = require('fs')
+const scanner = require('./scanner')
+const classifier = require('./classifier')
+const audnexus = require('./audnexus')
+const executor = require('./executor')
+const store = require('./store')
+const { computeIssues } = require('./issues')
+const { extractAsin } = require('./scanner')
+const { preflight } = require('./preflight')
+
+const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json')
+const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks' }
+
+function loadSettings() {
+  try {
+    return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'))
+  } catch {
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
+function saveSettings(settings) {
+  fs.mkdirSync(path.dirname(SETTINGS_PATH), { recursive: true })
+  fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2))
+}
+
+function registerHandlers(win) {
+  ipcMain.handle('settings:get', () => loadSettings())
+  ipcMain.handle('settings:set', (_, settings) => { saveSettings(settings); return true })
+
+  ipcMain.handle('dialog:open-folder', async () => {
+    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+    return result.canceled ? null : result.filePaths[0]
+  })
+
+  ipcMain.handle('library:scan', async (_, libraryPath) => {
+    audnexus.resetCancel()
+
+    // Build metadata cache from existing session — key by ASIN and original path
+    const existingSession = store.readSession()
+    const metaCache = new Map()
+    if (existingSession?.books) {
+      for (const b of existingSession.books) {
+        if (b.metadata?.asin) metaCache.set(b.metadata.asin, b.metadata)
+        if (b.asin && b.metadata) metaCache.set(b.asin, b.metadata)
+        if (b.path && b.metadata) metaCache.set(b.path, b.metadata)
+      }
+    }
+
+    win.webContents.send('scan:progress', { phase: 'scanning', message: 'Walking library…', progress: 0.05 })
+    const folders = await scanner.scan(libraryPath)
+
+    win.webContents.send('scan:progress', {
+      phase: 'classifying',
+      message: `Classifying ${folders.length} folders…`,
+      progress: 0.1,
+    })
+    const classified = classifier.classifyAll(folders)
+
+    // Fetch metadata for ALL books — clean and non-clean alike
+    // Cache hits are instant; only truly new books hit the API
+    const books = []
+    let apiCalls = 0
+    let apiErrors = 0
+    for (let i = 0; i < classified.length; i++) {
+      if (audnexus.isCancelled()) break
+
+      const item = classified[i]
+      const cached = (item.asin && metaCache.get(item.asin)) || metaCache.get(item.path) || null
+
+      win.webContents.send('metadata:progress', {
+        current: i + 1,
+        total: classified.length,
+        folderName: item.folderName,
+        progress: (i + 1) / classified.length,
+        fromCache: !!cached,
+      })
+
+      let metadata = cached
+      let lookupError = null
+      if (!metadata) {
+        const res = await audnexus.fetchMetadata(item)
+        metadata = res.metadata
+        lookupError = res.error
+        if (metadata) apiCalls++
+        if (lookupError) apiErrors++
+      }
+
+      let book
+      if (metadata) {
+        const proposal = audnexus.buildProposal(item, metadata, libraryPath)
+        book = { ...proposal, issues: computeIssues(item, metadata), lookupError: null }
+      } else {
+        const issues = computeIssues(item, null)
+        if (lookupError) {
+          issues.push({ code: 'lookup_error', label: `Lookup failed: ${lookupError}`, severity: 'error' })
+        }
+        book = {
+          ...item,
+          metadata: null,
+          proposedPath: null,
+          confidence: 0,
+          changed: false,
+          issues,
+          lookupError,
+        }
+      }
+      books.push(book)
+    }
+
+    const issueCount = books.filter(b => b.issues.length > 0).length
+    const errorSuffix = apiErrors > 0 ? ` · ${apiErrors} lookup error${apiErrors !== 1 ? 's' : ''}` : ''
+    win.webContents.send('scan:progress', {
+      phase: 'done',
+      message: `${books.length} books — ${issueCount} with issues · ${apiCalls} new lookups, ${books.length - apiCalls} from cache${errorSuffix}`,
+      progress: 1,
+    })
+
+    store.writeSession({
+      libraryPath,
+      scannedAt: new Date().toISOString(),
+      total: books.length,
+      books,
+      approvedPaths: [],
+    })
+
+    return { total: books.length, books, apiCalls }
+  })
+
+  ipcMain.handle('library:cancel', () => audnexus.cancel())
+
+  ipcMain.handle('proposals:execute', async (_, approved) => {
+    const session = store.readSession()
+    const libraryPath = session?.libraryPath ?? null
+
+    const checks = preflight(approved, session, libraryPath)
+    const passing = approved.filter((_, i) => checks[i].ok)
+    const batchId = libraryPath && passing.length > 0
+      ? executor.planBatch(libraryPath, passing)
+      : null
+
+    const results = []
+    for (let i = 0; i < approved.length; i++) {
+      const proposal = approved[i]
+      win.webContents.send('execute:progress', {
+        current: i + 1,
+        total: approved.length,
+        from: proposal.path,
+        to: proposal.proposedPath,
+      })
+      if (!checks[i].ok) {
+        results.push({
+          from: proposal.path,
+          to: proposal.proposedPath ?? null,
+          status: 'error',
+          reason: checks[i].reason,
+        })
+        continue
+      }
+      const result = await executor.moveFolder(proposal, libraryPath, batchId)
+      results.push(result)
+    }
+
+    // Update session in-place: moved books get their new path and cleared issues
+    if (session?.books) {
+      const resultsByFrom = new Map(results.map(r => [r.from, r]))
+      const updatedBooks = session.books.map(book => {
+        const result = resultsByFrom.get(book.path)
+        if (!result || result.status !== 'moved') return book
+        const newName = path.basename(result.to)
+        const newRel = path.relative(libraryPath, result.to)
+        return {
+          ...book,
+          path: result.to,
+          folderName: newName,
+          relativePath: newRel,
+          segments: newRel.split(path.sep),
+          asin: extractAsin(newName),
+          issues: [],
+          changed: false,
+          proposedPath: null,
+        }
+      })
+      store.writeSession({ ...session, books: updatedBooks, approvedPaths: [] })
+    }
+
+    return results
+  })
+
+  ipcMain.handle('session:get', () => store.readSession())
+  ipcMain.handle('session:clear', () => { store.clearSession(); return true })
+  ipcMain.handle('session:save-approved', (_, approvedPaths) => {
+    store.updateApproved(approvedPaths)
+    return true
+  })
+}
+
+module.exports = { registerHandlers }

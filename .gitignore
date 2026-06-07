@@ -1,0 +1,22 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+!moves.log
+*.local
+
+# Electron build artifacts
+out/
+release/
+
+# Vite
+.vite/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
