@@ -3,6 +3,7 @@ import LibraryConfig from './components/LibraryConfig'
 import ScanView from './components/ScanView'
 import LibraryView from './components/LibraryView'
 import SummaryView from './components/SummaryView'
+import HistoryView from './components/HistoryView'
 
 export default function App() {
   const [view, setView] = useState('config')
@@ -15,6 +16,7 @@ export default function App() {
   const [books, setBooks] = useState([])
   const [approved, setApproved] = useState(new Set())
   const [results, setResults] = useState([])
+  const [lastBatchId, setLastBatchId] = useState(null)
   const [error, setError] = useState(null)
 
   const saveApprovedTimer = useRef(null)
@@ -105,7 +107,8 @@ export default function App() {
     setView('executing')
     try {
       const res = await window.electron.executeProposals(toMove)
-      setResults(res)
+      setResults(res.results)
+      setLastBatchId(res.batchId ?? null)
       // Load updated books from session (moved ones now have updated paths + no issues)
       const session = await window.electron.getSession()
       if (session?.books) {
@@ -140,8 +143,12 @@ export default function App() {
           onScan={handleScan}
           onResume={handleResume}
           onDiscardSession={handleDiscardSession}
+          onHistory={() => setView('history')}
           error={error}
         />
+      )}
+      {view === 'history' && (
+        <HistoryView onBack={() => setView('config')} />
       )}
       {view === 'scanning' && (
         <ScanView
@@ -178,6 +185,7 @@ export default function App() {
       {view === 'summary' && (
         <SummaryView
           results={results}
+          batchId={lastBatchId}
           remainingIssues={remainingIssues}
           onContinue={handleContinue}
           onBack={handleBack}

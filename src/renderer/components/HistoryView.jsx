@@ -1,0 +1,80 @@
+import React, { useState, useEffect } from 'react'
+
+function formatTimestamp(iso) {
+  if (!iso) return ''
+  return new Date(iso).toLocaleString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  })
+}
+
+export default function HistoryView({ onBack }) {
+  const [batches, setBatches] = useState(null)
+  const [busy, setBusy] = useState(null) // batchId currently being undone
+  const [result, setResult] = useState(null)
+
+  useEffect(() => { reload() }, [])
+
+  async function reload() {
+    const b = await window.electron.listHistory()
+    setBatches(b)
+  }
+
+  async function handleUndo(batchId, movedCount) {
+    if (!confirm(`Revert ${movedCount} move${movedCount !== 1 ? 's' : ''} from this batch?`)) return
+    setBusy(batchId)
+    const out = await window.electron.undoBatch(batchId)
+    setBusy(null)
+    setResult({ batchId, undone: out.filter(r => r.status === 'undone').length, total: out.length })
+    await reload()
+  }
+
+  return (
+    <div className="history-view">
+      <div className="library-header">
+        <div className="library-title-row">
+          <button className="back-btn" onClick={onBack} title="Back">←</button>
+          <div>
+            <div className="library-stats">Move history</div>
+            <div className="library-sub-stats">
+              {batches ? `${batches.length} batch${batches.length === 1 ? '' : 'es'}` : 'Loading…'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {result && (
+        <div className="undo-result">
+          Reverted {result.undone} of {result.total} moves.
+        </div>
+      )}
+
+      <div className="history-list">
+        {batches?.length === 0 && (
+          <p className="list-empty">No moves have been performed yet.</p>
+        )}
+        {batches?.map(b => (
+          <div key={b.batchId} className="history-row">
+            <div>
+              <div className="history-when">{formatTimestamp(b.firstTimestamp)}</div>
+              <div className="history-counts">
+                {b.counts.moved} moved
+                {b.counts.failed ? ` · ${b.counts.failed} failed` : ''}
+                {b.counts.skipped ? ` · ${b.counts.skipped} skipped` : ''}
+                {b.counts.undone ? ` · ${b.counts.undone} undone` : ''}
+              </div>
+            </div>
+            {b.undoable && (
+              <button
+                onClick={() => handleUndo(b.batchId, b.counts.moved)}
+                disabled={busy === b.batchId}
+              >
+                {busy === b.batchId ? 'Reverting…' : 'Undo batch'}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}

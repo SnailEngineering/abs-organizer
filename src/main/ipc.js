@@ -10,6 +10,7 @@ const { computeIssues } = require('./issues')
 const { extractAsin } = require('./scanner')
 const { preflight } = require('./preflight')
 const metadataCache = require('./metadata-cache')
+const history = require('./history')
 
 const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json')
 const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks' }
@@ -189,7 +190,7 @@ function registerHandlers(win) {
       store.writeSession({ ...session, books: updatedBooks, approvedPaths: [] })
     }
 
-    return results
+    return { results, batchId }
   })
 
   ipcMain.handle('session:get', () => store.readSession())
@@ -197,6 +198,29 @@ function registerHandlers(win) {
   ipcMain.handle('session:save-approved', (_, approvedPaths) => {
     store.updateApproved(approvedPaths)
     return true
+  })
+
+  ipcMain.handle('history:list', () => {
+    const session = store.readSession()
+    return history.listBatches(session?.libraryPath ?? null)
+  })
+
+  ipcMain.handle('history:plan-undo', (_, batchId) => {
+    const session = store.readSession()
+    return history.planUndo(session?.libraryPath ?? null, batchId)
+  })
+
+  ipcMain.handle('history:undo', (_, batchId) => {
+    const session = store.readSession()
+    const libraryPath = session?.libraryPath ?? null
+    if (!libraryPath) return []
+    const results = history.executeUndo(libraryPath, batchId)
+    // Re-scan would be needed to refresh session books to their original
+    // paths — for now we just clear the session so the user notices.
+    if (results.some(r => r.ok || r.status === 'undone')) {
+      store.clearSession()
+    }
+    return results
   })
 }
 

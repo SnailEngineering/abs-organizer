@@ -7,7 +7,7 @@ function formatDate(iso) {
   })
 }
 
-export default function LibraryConfig({ libraryPath, savedSession, onScan, onResume, onDiscardSession, error }) {
+export default function LibraryConfig({ libraryPath, savedSession, onScan, onResume, onDiscardSession, onHistory, error }) {
   const [inputPath, setInputPath] = useState(libraryPath || '')
 
   useEffect(() => {
@@ -47,6 +47,10 @@ export default function LibraryConfig({ libraryPath, savedSession, onScan, onRes
       <button className="primary" onClick={handleScan} disabled={!inputPath.trim()}>
         Scan Library
       </button>
+
+      {onHistory && (
+        <button className="link-btn" onClick={onHistory}>Move history</button>
+      )}
 
       {savedSession && bookCount > 0 && (
         <div className="resume-card">

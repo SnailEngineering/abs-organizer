@@ -1,9 +1,22 @@
-import React from 'react'
+import React, { useState } from 'react'
 
-export default function SummaryView({ results, remainingIssues, onContinue, onBack }) {
+export default function SummaryView({ results, batchId, remainingIssues, onContinue, onBack }) {
   const moved   = results.filter(r => r.status === 'moved')
   const skipped = results.filter(r => r.status === 'skipped')
   const failed  = results.filter(r => r.status === 'error')
+
+  const [undoState, setUndoState] = useState('idle') // idle | confirming | running | done
+  const [undoResults, setUndoResults] = useState(null)
+
+  async function handleUndo() {
+    if (undoState === 'idle') { setUndoState('confirming'); return }
+    setUndoState('running')
+    const out = await window.electron.undoBatch(batchId)
+    setUndoResults(out)
+    setUndoState('done')
+  }
+
+  const canUndo = batchId && moved.length > 0 && undoState !== 'done'
 
   return (
     <div className="summary-view">
@@ -42,6 +55,15 @@ export default function SummaryView({ results, remainingIssues, onContinue, onBa
         <p className="log-note">Move log appended to moves.log in your library folder.</p>
       )}
 
+      {undoState === 'done' && undoResults && (
+        <div className="undo-result">
+          Reverted {undoResults.filter(r => r.status === 'undone').length} of {undoResults.length} moves.
+          {undoResults.some(r => r.status !== 'undone') && (
+            <small> Some moves couldn't be reverted — see moves.log.</small>
+          )}
+        </div>
+      )}
+
       <div className="summary-actions">
         <button className="primary" onClick={onContinue}>
           {remainingIssues > 0
@@ -49,6 +71,13 @@ export default function SummaryView({ results, remainingIssues, onContinue, onBa
             : 'Back to library'}
         </button>
         <button onClick={onBack}>Library config</button>
+        {canUndo && (
+          <button onClick={handleUndo} disabled={undoState === 'running'}>
+            {undoState === 'idle' && `Undo ${moved.length} move${moved.length !== 1 ? 's' : ''}`}
+            {undoState === 'confirming' && 'Click again to confirm undo'}
+            {undoState === 'running' && 'Reverting…'}
+          </button>
+        )}
       </div>
     </div>
   )

@@ -30,4 +30,8 @@ contextBridge.exposeInMainWorld('electron', {
   getSession: () => ipcRenderer.invoke('session:get'),
   clearSession: () => ipcRenderer.invoke('session:clear'),
   saveApproved: paths => ipcRenderer.invoke('session:save-approved', paths),
+
+  listHistory: () => ipcRenderer.invoke('history:list'),
+  planUndo: batchId => ipcRenderer.invoke('history:plan-undo', batchId),
+  undoBatch: batchId => ipcRenderer.invoke('history:undo', batchId),
 })
