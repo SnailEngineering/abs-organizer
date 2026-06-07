@@ -86,23 +86,45 @@ async function searchByTitle(title, author) {
   return res
 }
 
-// Returns { metadata, error } — metadata is null when not found, error is
-// set only on network/HTTP failure (so retries / surface in UI).
-async function fetchMetadata(folder) {
-  if (_cancelled) return { metadata: null, error: null }
+// Returns { metadata, error, fromCache } — metadata is null when not found,
+// error is set only on network/HTTP failure. `cache` is optional; when
+// provided it both reads (skipping network calls) and writes (storing
+// hits and confirmed-not-found results).
+async function fetchMetadata(folder, cache = null) {
+  if (_cancelled) return { metadata: null, error: null, fromCache: false }
 
   if (folder.asin) {
-    const res = await fetchByAsin(folder.asin)
-    if (res.data) return { metadata: normalize(res.data), error: null }
-    if (res.error) return { metadata: null, error: res.error }
-    // 404 — fall through to title search
+    const cached = cache?.getByAsin(folder.asin)
+    if (cached?.metadata) return { metadata: cached.metadata, error: null, fromCache: true }
+    if (!cached?.notFound) {
+      const res = await fetchByAsin(folder.asin)
+      if (res.data) {
+        const meta = normalize(res.data)
+        cache?.setByAsin(folder.asin, { metadata: meta })
+        return { metadata: meta, error: null, fromCache: false }
+      }
+      if (res.notFound) cache?.setByAsin(folder.asin, { metadata: null, notFound: true })
+      else if (res.error) return { metadata: null, error: res.error, fromCache: false }
+    }
+    // fall through to title search
   }
 
   const title = cleanTitle(folder.folderName)
   const author = folder.segments.length > 1 ? folder.segments[0] : null
+
+  const cached = cache?.getBySearch(title, author)
+  if (cached?.metadata) return { metadata: cached.metadata, error: null, fromCache: true }
+  if (cached?.notFound) return { metadata: null, error: null, fromCache: true }
+
   const res = await searchByTitle(title, author)
-  if (res.data) return { metadata: normalize(res.data), error: null }
-  return { metadata: null, error: res.error ?? null }
+  if (res.data) {
+    const meta = normalize(res.data)
+    cache?.setBySearch(title, author, { metadata: meta })
+    if (meta.asin) cache?.setByAsin(meta.asin, { metadata: meta })
+    return { metadata: meta, error: null, fromCache: false }
+  }
+  if (res.notFound) cache?.setBySearch(title, author, { metadata: null, notFound: true })
+  return { metadata: null, error: res.error ?? null, fromCache: false }
 }
 
 function normalize(book) {

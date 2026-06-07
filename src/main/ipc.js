@@ -9,6 +9,7 @@ const store = require('./store')
 const { computeIssues } = require('./issues')
 const { extractAsin } = require('./scanner')
 const { preflight } = require('./preflight')
+const metadataCache = require('./metadata-cache')
 
 const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json')
 const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks' }
@@ -81,10 +82,10 @@ function registerHandlers(win) {
       let metadata = cached
       let lookupError = null
       if (!metadata) {
-        const res = await audnexus.fetchMetadata(item)
+        const res = await audnexus.fetchMetadata(item, metadataCache)
         metadata = res.metadata
         lookupError = res.error
-        if (metadata) apiCalls++
+        if (metadata && !res.fromCache) apiCalls++
         if (lookupError) apiErrors++
       }
 
@@ -109,6 +110,8 @@ function registerHandlers(win) {
       }
       books.push(book)
     }
+
+    metadataCache.save()
 
     const issueCount = books.filter(b => b.issues.length > 0).length
     const errorSuffix = apiErrors > 0 ? ` · ${apiErrors} lookup error${apiErrors !== 1 ? 's' : ''}` : ''
