@@ -165,6 +165,10 @@ export default function App() {
           onExecute={handleExecute}
           onRescan={handleRescan}
           onBack={handleBack}
+          onBookUpdated={updated => {
+            if (!updated) return
+            setBooks(prev => prev.map(b => b.path === updated.path ? { ...b, ...updated } : b))
+          }}
           scanning={scanning}
         />
       )}

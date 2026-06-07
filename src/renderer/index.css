@@ -142,6 +142,83 @@ button.primary:hover:not(:disabled) {
 }
 .link-btn:hover { background: transparent; color: var(--text); }
 
+/* --- Edit drawer --- */
+.drawer-backdrop {
+  position: fixed; inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex; align-items: stretch; justify-content: flex-end;
+  z-index: 100;
+}
+.drawer {
+  width: min(560px, 100%);
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  padding: 1rem 1.25rem;
+  overflow-y: auto;
+  gap: 0.9rem;
+}
+.drawer-header { display: flex; justify-content: space-between; align-items: center; }
+.drawer-header h3 { font-size: 1rem; font-weight: 600; }
+
+.drawer-section { display: flex; flex-direction: column; gap: 0.4rem; }
+.drawer-label { font-size: 0.75rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em; }
+.drawer-path {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.7rem;
+  font-size: 0.8rem;
+  word-break: break-all;
+}
+.drawer-path.to { border-color: var(--primary); }
+
+.drawer-row { display: flex; gap: 0.5rem; }
+.drawer-row input { flex: 1; }
+
+.drawer-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem 0.75rem;
+}
+.drawer-grid label {
+  display: flex; flex-direction: column; gap: 0.25rem;
+  font-size: 0.75rem; color: var(--text-muted);
+}
+.drawer-grid input,
+.drawer-row input {
+  padding: 0.45rem 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.search-results { display: flex; flex-direction: column; gap: 0.3rem; }
+.search-result {
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.7rem;
+}
+.search-result-title { font-size: 0.85rem; font-weight: 500; }
+.search-result-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.15rem; }
+.drawer-empty { color: var(--text-muted); font-size: 0.85rem; }
+
+.drawer-actions {
+  display: flex; gap: 0.5rem; justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+.card-edit-btn {
+  font-size: 0.75rem;
+  padding: 0.3rem 0.6rem;
+  margin-top: 0.4rem;
+}
+
 progress {
   width: 100%;
   height: 5px;

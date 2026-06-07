@@ -190,4 +190,28 @@ function cleanTitle(name) {
     .trim()
 }
 
-module.exports = { fetchMetadata, buildProposal, fetchByAsin, searchByTitle, cancel, resetCancel, isCancelled }
+// Edit-drawer helpers: return multiple matches and a normalised single
+// lookup, so the UI can show a picker.
+async function searchTitleMulti(title, author) {
+  await rateLimit()
+  const params = new URLSearchParams({ title })
+  if (author) params.set('author', author)
+  const res = await get(`${BASE_URL}/books?${params}`)
+  if (res.data && Array.isArray(res.data)) {
+    return { results: res.data.slice(0, 10).map(normalize), error: null }
+  }
+  return { results: [], error: res.error ?? null }
+}
+
+async function fetchOneByAsin(asin) {
+  const res = await fetchByAsin(asin)
+  if (res.data) return { metadata: normalize(res.data), error: null }
+  if (res.notFound) return { metadata: null, error: null }
+  return { metadata: null, error: res.error ?? 'unknown error' }
+}
+
+module.exports = {
+  fetchMetadata, buildProposal, fetchByAsin, searchByTitle,
+  searchTitleMulti, fetchOneByAsin,
+  cancel, resetCancel, isCancelled,
+}

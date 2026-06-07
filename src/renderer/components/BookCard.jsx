@@ -2,7 +2,7 @@ import React from 'react'
 
 const SEVERITY_CLASS = { error: 'sev-error', warning: 'sev-warning', info: 'sev-info' }
 
-export default function BookCard({ book, approved, onToggle }) {
+export default function BookCard({ book, approved, onToggle, onEdit }) {
   const { path: from, proposedPath: to, metadata, issues, confidence } = book
   const hasIssues = issues?.length > 0
   const canFix = book.changed && !!to
@@ -74,6 +74,9 @@ export default function BookCard({ book, approved, onToggle }) {
           >
             {approved ? 'Skip' : 'Approve'}
           </button>
+        )}
+        {onEdit && (
+          <button className="card-edit-btn" onClick={onEdit}>Edit</button>
         )}
       </div>
     </div>

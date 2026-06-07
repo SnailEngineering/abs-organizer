@@ -34,4 +34,8 @@ contextBridge.exposeInMainWorld('electron', {
   listHistory: () => ipcRenderer.invoke('history:list'),
   planUndo: batchId => ipcRenderer.invoke('history:plan-undo', batchId),
   undoBatch: batchId => ipcRenderer.invoke('history:undo', batchId),
+
+  searchAudnexus: (title, author) => ipcRenderer.invoke('audnexus:search', { title, author }),
+  fetchByAsin: asin => ipcRenderer.invoke('audnexus:fetch-by-asin', asin),
+  rebuildProposal: (bookPath, overrides) => ipcRenderer.invoke('proposals:rebuild', { bookPath, overrides }),
 })

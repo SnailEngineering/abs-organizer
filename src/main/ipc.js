@@ -135,6 +135,47 @@ function registerHandlers(win) {
 
   ipcMain.handle('library:cancel', () => audnexus.cancel())
 
+  ipcMain.handle('audnexus:search', async (_, { title, author }) => {
+    return await audnexus.searchTitleMulti(title, author)
+  })
+
+  ipcMain.handle('audnexus:fetch-by-asin', async (_, asin) => {
+    return await audnexus.fetchOneByAsin(asin)
+  })
+
+  ipcMain.handle('proposals:rebuild', async (_, { bookPath, overrides }) => {
+    const session = store.readSession()
+    if (!session?.books) return null
+    const book = session.books.find(b => b.path === bookPath)
+    if (!book) return null
+
+    const merged = {
+      asin: overrides.asin ?? book.metadata?.asin ?? null,
+      title: overrides.title ?? book.metadata?.title ?? book.folderName,
+      authors: overrides.author
+        ? [overrides.author]
+        : (book.metadata?.authors ?? []),
+      seriesName: overrides.seriesName !== undefined
+        ? (overrides.seriesName || null)
+        : book.metadata?.seriesName ?? null,
+      seriesPosition: overrides.seriesPosition !== undefined
+        ? (overrides.seriesPosition === '' ? null : overrides.seriesPosition)
+        : book.metadata?.seriesPosition ?? null,
+      coverUrl: book.metadata?.coverUrl ?? null,
+    }
+    const rebuilt = audnexus.buildProposal(book, merged, session.libraryPath)
+
+    // Persist back to the session so preflight will accept it on execute.
+    const updatedBooks = session.books.map(b =>
+      b.path === bookPath
+        ? { ...b, metadata: merged, proposedPath: rebuilt.proposedPath, changed: rebuilt.changed, confidence: rebuilt.confidence, edited: true }
+        : b
+    )
+    store.writeSession({ ...session, books: updatedBooks })
+
+    return updatedBooks.find(b => b.path === bookPath)
+  })
+
   ipcMain.handle('proposals:execute', async (_, approved) => {
     const session = store.readSession()
     const libraryPath = session?.libraryPath ?? null

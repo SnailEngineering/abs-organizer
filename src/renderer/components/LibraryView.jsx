@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import BookCard from './BookCard'
+import EditDrawer from './EditDrawer'
 
 const FILTERS = [
   { id: 'all',          label: 'All' },
@@ -21,8 +22,10 @@ function matchFilter(book, id) {
   return book.issues?.some(i => i.code === id)
 }
 
-export default function LibraryView({ books, approved, onApproveChange, onExecute, onRescan, onBack, scanning }) {
+export default function LibraryView({ books, approved, onApproveChange, onExecute, onRescan, onBack, onBookUpdated, scanning }) {
   const [activeFilter, setActiveFilter] = useState('all')
+  const [editingPath, setEditingPath] = useState(null)
+  const editingBook = books.find(b => b.path === editingPath) ?? null
 
   const counts = useMemo(() => {
     const c = { all: books.length, issues: 0, missing_asin: 0, wrong_author: 0, multi_author: 0, needs_number: 0, bad_structure: 0, duplicate: 0 }
@@ -106,9 +109,18 @@ export default function LibraryView({ books, approved, onApproveChange, onExecut
             book={book}
             approved={approved.has(book.path)}
             onToggle={() => toggle(book.path)}
+            onEdit={() => setEditingPath(book.path)}
           />
         ))}
       </div>
+
+      {editingBook && (
+        <EditDrawer
+          book={editingBook}
+          onClose={() => setEditingPath(null)}
+          onApplied={updated => onBookUpdated?.(updated)}
+        />
+      )}
     </div>
   )
 }
