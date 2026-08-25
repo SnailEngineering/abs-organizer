@@ -7,6 +7,7 @@ import { findDuplicates, duplicateInfoFor } from '../../shared/duplicates.mjs'
 const FILTERS = [
   { id: 'issues',       label: 'Needs attention' },
   { id: 'all',          label: 'All' },
+  { id: 'location',     label: 'Wrong location' },
   { id: 'missing_asin', label: 'Missing ASIN' },
   { id: 'wrong_author', label: 'Wrong author' },
   { id: 'multi_author', label: 'Multi-author path' },
@@ -37,6 +38,10 @@ function isSafeFix(book) {
 function matchFilter(book, id) {
   if (id === 'all') return true
   if (id === 'issues') return book.issues?.length > 0
+  // "Wrong location" is the question the other structural filters only answer
+  // in pieces: whichever underlying issue caused it, would this book end up in
+  // a different directory? The diff already knows.
+  if (id === 'location') return !!(book.diff?.author || book.diff?.series)
   if (id === 'cosmetic') return !!book.cosmetic
   if (id === 'pending') return !!book.pending
   if (id === 'no_match') return !book.pending && !book.metadata
@@ -79,6 +84,7 @@ export default function LibraryView({
       if (b.cosmetic) c.cosmetic++
       if (b.pending) c.pending++
       else if (!b.metadata) c.no_match++
+      if (b.diff?.author || b.diff?.series) c.location++
       let countedBadStructure = false
       for (const issue of (b.issues ?? [])) {
         if (BAD_STRUCTURE.has(issue.code)) {
