@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('electron', {
     return () => ipcRenderer.removeListener('execute:progress', handler)
   },
 
+  exportPlan: books => ipcRenderer.invoke('plan:export', books),
   getCacheStats: () => ipcRenderer.invoke('cache:stats'),
   clearCache: () => ipcRenderer.invoke('cache:clear'),
 

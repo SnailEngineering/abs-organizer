@@ -64,6 +64,7 @@ export default function LibraryView({
   const [query, setQuery] = useState('')
   const [editingPath, setEditingPath] = useState(null)
   const [keepChoices, setKeepChoices] = useState(() => new Map())
+  const [exported, setExported] = useState(null)
   const searchRef = useRef(null)
   const editingBook = books.find(b => b.path === editingPath) ?? null
 
@@ -158,6 +159,12 @@ export default function LibraryView({
     onApproveChange(next)
   }
 
+  async function exportPlan() {
+    const selected = filtered.filter(b => approved.has(b.path) && canFix(b))
+    const res = await window.electron.exportPlan(selected.length > 0 ? selected : visibleFixable)
+    if (res?.saved) setExported(`Saved ${res.count} rows to ${res.filePath}`)
+  }
+
   function skipVisible() {
     const next = new Set(approved)
     filtered.forEach(b => next.delete(b.path))
@@ -196,6 +203,7 @@ export default function LibraryView({
           </button>
           <button onClick={approveVisible} disabled={visibleFixable.length === 0}>Select all visible</button>
           <button onClick={skipVisible}>Clear visible</button>
+          <button onClick={exportPlan} disabled={visibleFixable.length === 0}>Export plan</button>
           <button className="primary" onClick={onExecute} disabled={approved.size === 0}>
             Fix {approved.size} item{approved.size !== 1 ? 's' : ''}
           </button>
@@ -224,6 +232,13 @@ export default function LibraryView({
           <strong>{scanInfo.discovered}</strong> books were looked up. The rest have not been
           checked yet.
           <button className="link-btn" onClick={onRescan} disabled={scanning}>Finish the lookups</button>
+        </div>
+      )}
+
+      {exported && (
+        <div className="notice notice-info">
+          {exported}
+          <button className="link-btn" onClick={() => setExported(null)}>Dismiss</button>
         </div>
       )}
 

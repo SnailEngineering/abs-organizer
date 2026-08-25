@@ -402,6 +402,42 @@ function registerHandlers(win) {
   // metadata-cache exposed stats() and clear() but nothing ever called them,
   // so a wrong cached record was stuck for its full 90-day life with no way
   // to force a refresh.
+  // Export the pending plan so it can be checked outside the app. Reviewing
+  // several hundred moves is easier in a spreadsheet than by scrolling, and a
+  // record of what was about to happen is worth having before it happens.
+  ipcMain.handle('plan:export', async (_, books) => {
+    const session = store.readSession()
+    const stamp = new Date().toISOString().slice(0, 10)
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Export move plan',
+      defaultPath: `abs-organizer-plan-${stamp}.csv`,
+      filters: [{ name: 'CSV', extensions: ['csv'] }],
+    })
+    if (result.canceled || !result.filePath) return { saved: false }
+
+    const cell = v => {
+      const s = v == null ? '' : String(v)
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    }
+    const rows = [
+      ['current_path', 'proposed_path', 'title', 'author', 'series', 'position', 'asin', 'confidence', 'issues'],
+      ...books.map(b => [
+        b.relativePath,
+        b.proposedRelativePath ?? '',
+        b.metadata?.title ?? '',
+        b.metadata?.authors?.[0] ?? '',
+        b.metadata?.seriesName ?? '',
+        b.metadata?.seriesPosition ?? '',
+        b.metadata?.asin ?? '',
+        Math.round((b.confidence ?? 0) * 100) + '%',
+        (b.issues ?? []).map(i => i.label).join('; '),
+      ]),
+    ]
+    const csv = rows.map(r => r.map(cell).join(',')).join('\n') + '\n'
+    fs.writeFileSync(result.filePath, `# abs-organizer plan — ${session?.libraryPath ?? ''}\n${csv}`)
+    return { saved: true, filePath: result.filePath, count: books.length }
+  })
+
   ipcMain.handle('cache:stats', () => metadataCache.stats())
   ipcMain.handle('cache:clear', () => { metadataCache.clear(); return true })
 

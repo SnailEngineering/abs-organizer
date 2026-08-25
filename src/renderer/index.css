@@ -555,3 +555,5 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 .dup-other .link-btn { font-size: 0.7rem; padding: 0; flex-shrink: 0; }
 .dup-note { font-size: 0.68rem; color: var(--text-muted); }
+
+.notice-info { background: color-mix(in srgb, var(--success) 12%, transparent); }
