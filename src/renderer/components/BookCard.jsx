@@ -18,19 +18,20 @@ function describeDiff(diff) {
   return out
 }
 
-export default function BookCard({ book, approved, onToggle, onEdit }) {
+export default function BookCard({ book, approved, onToggle, onEdit, index, focused, onFocus }) {
   const { metadata, issues, confidence, diff } = book
   const hasIssues = issues?.length > 0
   const canFix = book.changed && !!book.proposedPath
 
   let cardClass = 'book-card'
+  if (focused) cardClass += ' focused'
   if (book.pending) cardClass += ' pending'
   else if (canFix && approved) cardClass += ' has-issues approved'
   else if (hasIssues) cardClass += ' has-issues'
   else cardClass += ' clean'
 
   return (
-    <div className={cardClass}>
+    <div className={cardClass} data-index={index} onMouseDown={onFocus}>
       {metadata?.coverUrl ? (
         <img className="cover-img" src={metadata.coverUrl} alt="" loading="lazy" />
       ) : (

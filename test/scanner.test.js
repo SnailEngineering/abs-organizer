@@ -108,3 +108,51 @@ test('scan: hidden folders are ignored', async () => {
   const { books } = await relPaths(root)
   assert.deepEqual(books, [path.join('Author', 'Real')])
 })
+
+test('scan: sibling "Book 1" / "Book 2" folders are separate books, not discs', async () => {
+  // The regression this guards: "book" was treated as a disc-part word, so a
+  // shelf of separately-named books collapsed into one entry and the rest
+  // disappeared from the library without a word.
+  const root = makeLibrary({
+    'Some Author/Book 1': ['a.m4b'],
+    'Some Author/Book 2': ['b.m4b'],
+    'Some Author/Book 3': ['c.m4b'],
+  })
+  const { books } = await relPaths(root)
+  assert.deepEqual(books, [
+    path.join('Some Author', 'Book 1'),
+    path.join('Some Author', 'Book 2'),
+    path.join('Some Author', 'Book 3'),
+  ])
+})
+
+test('scan: a child carrying an ASIN means the parent is a shelf, not a disc set', async () => {
+  const root = makeLibrary({
+    'Shelf/Part 1 [B00XXXXXXX]': ['a.m4b'],
+    'Shelf/Part 2 [B00YYYYYYY]': ['b.m4b'],
+  })
+  const { books } = await relPaths(root)
+  assert.deepEqual(books, [
+    path.join('Shelf', 'Part 1 [B00XXXXXXX]'),
+    path.join('Shelf', 'Part 2 [B00YYYYYYY]'),
+  ])
+})
+
+test('scan: numbered book folders are a series, not a disc set', async () => {
+  const root = makeLibrary({
+    'Author/Series/01 - First': ['a.m4b'],
+    'Author/Series/02 - Second': ['b.m4b'],
+  })
+  const { books } = await relPaths(root)
+  assert.equal(books.length, 2)
+})
+
+test('scan: unambiguous disc naming still collapses', async () => {
+  const root = makeLibrary({
+    'A Book/Part 1': ['a.mp3'],
+    'A Book/Part 2': ['b.mp3'],
+  })
+  const { books, raw } = await relPaths(root)
+  assert.deepEqual(books, ['A Book'])
+  assert.equal(raw[0].multiDisc, true)
+})

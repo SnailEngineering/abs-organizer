@@ -12,9 +12,15 @@ const MAX_DEPTH = 5
 // destinations tears the book in half, and repairing that by hand means
 // touching files inside a book folder, which is the one thing this tool
 // promises never to do.
+//
+// `book` is deliberately not in this list. "Book 1" / "Book 2" as siblings is
+// far more often a shelf of separate books than one book split in two, and
+// mistaking the former for the latter collapses a whole author's works into a
+// single entry — books vanish from the review list without a word, which is
+// worse than the split this detection exists to prevent.
 const DISC_PART_RE = new RegExp(
   '^(?:' +
-    '(?:cd|disc|disk|dvd|part|pt|vol|volume|book|side|tape|session|chapter|ch)' +
+    '(?:cd|disc|disk|dvd|part|pt|vol|volume|side|tape|session|chapter|ch)' +
     '[\\s._#-]*\\d{1,3}[a-z]?' +
     '(?:\\s*(?:of|/)\\s*\\d{1,3})?' +
   '|' +
@@ -22,6 +28,11 @@ const DISC_PART_RE = new RegExp(
   ')$',
   'i'
 )
+
+// A child that carries an Audible ID or a `## - Title` prefix is a book in its
+// own right, whatever else its name looks like. One of those among the
+// children means this folder is a shelf, not a book.
+const BOOK_SHAPED_RE = /\[[B][A-Z0-9]{9}\]|^\d+(?:\.\d+)?\s*-\s+\S/
 
 function extractAsin(name) {
   const match = name.match(ASIN_RE)
@@ -49,6 +60,7 @@ function hasAudioFile(entries) {
 // series folder that happens to use numeric names from being swallowed.
 async function isDiscSet(dirPath, subdirs) {
   if (subdirs.length === 0) return false
+  if (subdirs.some(d => BOOK_SHAPED_RE.test(d.name))) return false
   if (!subdirs.every(d => isDiscPartName(d.name))) return false
   for (const d of subdirs) {
     const entries = await readDir(path.join(dirPath, d.name))

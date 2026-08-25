@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
 import BookCard from './BookCard'
 import EditDrawer from './EditDrawer'
+import useListNavigation from './useListNavigation'
 
 const FILTERS = [
   { id: 'issues',       label: 'Needs attention' },
@@ -95,21 +96,19 @@ export default function LibraryView({
   const visibleSafe = filtered.filter(isSafeFix)
   const unselectedSafe = visibleSafe.filter(b => !approved.has(b.path))
 
-  useEffect(() => {
-    function onKey(e) {
-      const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName)
-      if (e.key === '/' && !typing) { e.preventDefault(); searchRef.current?.focus() }
-      if (e.key === 'Escape' && typing) e.target.blur()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
   function toggle(bookPath) {
     const next = new Set(approved)
     next.has(bookPath) ? next.delete(bookPath) : next.add(bookPath)
     onApproveChange(next)
   }
+
+  const { cursor, setCursor, visibleCount, containerRef, sentinelRef, hasMore, grow } =
+    useListNavigation({
+      items: filtered,
+      onApprove: book => { if (book.changed && book.proposedPath) toggle(book.path) },
+      onEdit: book => { if (!book.pending) setEditingPath(book.path) },
+      onSearchFocus: () => searchRef.current?.focus(),
+    })
 
   function selectSafe() {
     const next = new Set(approved)
@@ -212,7 +211,7 @@ export default function LibraryView({
         ))}
       </div>
 
-      <div className="book-list">
+      <div className="book-list" ref={containerRef}>
         {filtered.length === 0 && (
           <p className="list-empty">
             {query
@@ -220,15 +219,30 @@ export default function LibraryView({
               : <>Nothing in this filter. <button className="link-btn" onClick={() => setActiveFilter('all')}>Show all books</button></>}
           </p>
         )}
-        {filtered.map(book => (
+        {filtered.slice(0, visibleCount).map((book, i) => (
           <BookCard
             key={book.path}
             book={book}
+            index={i}
+            focused={cursor === i}
             approved={approved.has(book.path)}
             onToggle={() => toggle(book.path)}
+            onFocus={() => setCursor(i)}
             onEdit={() => setEditingPath(book.path)}
           />
         ))}
+        {hasMore && (
+          <div className="list-more" ref={sentinelRef}>
+            <button className="link-btn" onClick={grow}>
+              Showing {visibleCount} of {filtered.length} — show more
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="shortcut-hint">
+        <kbd>j</kbd><kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>e</kbd> edit ·
+        {' '}<kbd>/</kbd> search · <kbd>g</kbd>/<kbd>G</kbd> top/bottom
       </div>
 
       {editingBook && (
