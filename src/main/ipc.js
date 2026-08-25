@@ -13,11 +13,11 @@ const metadataCache = require('./metadata-cache')
 const history = require('./history')
 
 const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json')
-const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks' }
+const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks', region: 'us' }
 
 function loadSettings() {
   try {
-    return JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'))
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8')) }
   } catch {
     return { ...DEFAULT_SETTINGS }
   }
@@ -39,6 +39,7 @@ function registerHandlers(win) {
 
   ipcMain.handle('library:scan', async (_, libraryPath) => {
     audnexus.resetCancel()
+    const { region } = loadSettings()
 
     // Build metadata cache from existing session — key by ASIN and original path
     const existingSession = store.readSession()
@@ -82,17 +83,19 @@ function registerHandlers(win) {
 
       let metadata = cached
       let lookupError = null
+      let matchScore = cached ? 1 : 0
       if (!metadata) {
-        const res = await audnexus.fetchMetadata(item, metadataCache)
+        const res = await audnexus.fetchMetadata(item, metadataCache, { region })
         metadata = res.metadata
         lookupError = res.error
+        matchScore = res.matchScore ?? 0
         if (metadata && !res.fromCache) apiCalls++
         if (lookupError) apiErrors++
       }
 
       let book
       if (metadata) {
-        const proposal = audnexus.buildProposal(item, metadata, libraryPath)
+        const proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
         book = { ...proposal, issues: computeIssues(item, metadata), lookupError: null }
       } else {
         const issues = computeIssues(item, null)
@@ -136,11 +139,13 @@ function registerHandlers(win) {
   ipcMain.handle('library:cancel', () => audnexus.cancel())
 
   ipcMain.handle('audnexus:search', async (_, { title, author }) => {
-    return await audnexus.searchTitleMulti(title, author)
+    const { region } = loadSettings()
+    return await audnexus.searchTitleMulti(title, author, { region })
   })
 
   ipcMain.handle('audnexus:fetch-by-asin', async (_, asin) => {
-    return await audnexus.fetchOneByAsin(asin)
+    const { region } = loadSettings()
+    return await audnexus.fetchOneByAsin(asin, { region })
   })
 
   ipcMain.handle('proposals:rebuild', async (_, { bookPath, overrides }) => {

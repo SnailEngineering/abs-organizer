@@ -1,147 +1,151 @@
-const https = require('https')
 const path = require('path')
 const { sanitizeSegment } = require('./paths')
+const { getJson, rateLimiter } = require('./http')
+const audible = require('./audible')
+const { rankCandidates } = require('./match')
 
 const BASE_URL = 'https://api.audnex.us'
-const RATE_LIMIT_MS = 1000
-const REQUEST_TIMEOUT_MS = 15000
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
-let lastRequest = 0
+// Minimum fuzzy score for a title-search hit to be accepted automatically.
+// Calibrated against the messy-export patterns: genuine matches for
+// run-together folder names land at 0.55–1.0, while plausible-but-wrong
+// first hits land near 0.40. Anything below this is reported as "no match"
+// so the user resolves it in the edit drawer rather than being handed a
+// confident-looking wrong answer.
+const MIN_AUTO_MATCH_SCORE = 0.5
+
+const throttle = rateLimiter(1000)
+
 let _cancelled = false
 
 function cancel() { _cancelled = true }
 function resetCancel() { _cancelled = false }
 function isCancelled() { return _cancelled }
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms))
+// Audnexus answers 404 for both "no such book" and "this ASIN is not sold in
+// the configured region" — the latter is common and actionable, so the reason
+// is carried through instead of being flattened into a bare miss.
+function notFoundReason(body) {
+  const code = body?.error?.code
+  if (code === 'REGION_UNAVAILABLE') return 'region_unavailable'
+  return code ? String(code).toLowerCase() : null
 }
 
-async function rateLimit() {
-  const wait = RATE_LIMIT_MS - (Date.now() - lastRequest)
-  if (wait > 0) await sleep(wait)
-  lastRequest = Date.now()
-}
-
-// Three-state result: { data } for a hit, { notFound: true } for a clean 404,
-// { error } for network / parse / HTTP errors. This lets the UI distinguish
-// "Audnexus has no record" from "we couldn't reach the API."
-function get(url) {
-  return new Promise(resolve => {
-    const req = https.get(url, { headers: { 'User-Agent': 'abs-organizer/0.1.0' } }, res => {
-      if (res.statusCode === 404) {
-        res.resume()
-        resolve({ notFound: true })
-        return
-      }
-      if (res.statusCode !== 200) {
-        res.resume()
-        resolve({ error: `HTTP ${res.statusCode}` })
-        return
-      }
-      let raw = ''
-      let bytes = 0
-      let aborted = false
-      res.on('data', c => {
-        if (aborted) return
-        bytes += c.length
-        if (bytes > MAX_RESPONSE_BYTES) {
-          aborted = true
-          req.destroy()
-          resolve({ error: 'response too large' })
-          return
-        }
-        raw += c
-      })
-      res.on('end', () => {
-        if (aborted) return
-        try { resolve({ data: JSON.parse(raw) }) }
-        catch { resolve({ error: 'invalid JSON' }) }
-      })
-    })
-    req.setTimeout(REQUEST_TIMEOUT_MS, () => {
-      req.destroy()
-      resolve({ error: 'request timed out' })
-    })
-    req.on('error', err => resolve({ error: err.message }))
-  })
-}
-
-async function fetchByAsin(asin) {
-  await rateLimit()
-  return get(`${BASE_URL}/books/${encodeURIComponent(asin)}`)
-}
-
-async function searchByTitle(title, author) {
-  await rateLimit()
-  const params = new URLSearchParams({ title })
-  if (author) params.set('author', author)
-  const res = await get(`${BASE_URL}/books?${params}`)
-  if (res.data) {
-    return Array.isArray(res.data) && res.data.length > 0
-      ? { data: res.data[0] }
-      : { notFound: true }
-  }
+async function fetchByAsin(asin, region = 'us') {
+  await throttle()
+  const params = region && region !== 'us' ? `?region=${encodeURIComponent(region)}` : ''
+  const res = await getJson(`${BASE_URL}/books/${encodeURIComponent(asin)}${params}`)
+  if (res.notFound) return { notFound: true, reason: notFoundReason(res.body) }
   return res
-}
-
-// Returns { metadata, error, fromCache } — metadata is null when not found,
-// error is set only on network/HTTP failure. `cache` is optional; when
-// provided it both reads (skipping network calls) and writes (storing
-// hits and confirmed-not-found results).
-async function fetchMetadata(folder, cache = null) {
-  if (_cancelled) return { metadata: null, error: null, fromCache: false }
-
-  if (folder.asin) {
-    const cached = cache?.getByAsin(folder.asin)
-    if (cached?.metadata) return { metadata: cached.metadata, error: null, fromCache: true }
-    if (!cached?.notFound) {
-      const res = await fetchByAsin(folder.asin)
-      if (res.data) {
-        const meta = normalize(res.data)
-        cache?.setByAsin(folder.asin, { metadata: meta })
-        return { metadata: meta, error: null, fromCache: false }
-      }
-      if (res.notFound) cache?.setByAsin(folder.asin, { metadata: null, notFound: true })
-      else if (res.error) return { metadata: null, error: res.error, fromCache: false }
-    }
-    // fall through to title search
-  }
-
-  const title = cleanTitle(folder.folderName)
-  const author = folder.segments.length > 1 ? folder.segments[0] : null
-
-  const cached = cache?.getBySearch(title, author)
-  if (cached?.metadata) return { metadata: cached.metadata, error: null, fromCache: true }
-  if (cached?.notFound) return { metadata: null, error: null, fromCache: true }
-
-  const res = await searchByTitle(title, author)
-  if (res.data) {
-    const meta = normalize(res.data)
-    cache?.setBySearch(title, author, { metadata: meta })
-    if (meta.asin) cache?.setByAsin(meta.asin, { metadata: meta })
-    return { metadata: meta, error: null, fromCache: false }
-  }
-  if (res.notFound) cache?.setBySearch(title, author, { metadata: null, notFound: true })
-  return { metadata: null, error: res.error ?? null, fromCache: false }
 }
 
 function normalize(book) {
   return {
     asin: book.asin ?? null,
     title: book.title ?? 'Unknown Title',
+    subtitle: book.subtitle ?? null,
     authors: (book.authors ?? []).map(a => a.name).filter(Boolean),
+    narrators: (book.narrators ?? []).map(n => n.name).filter(Boolean),
     seriesName: book.seriesPrimary?.name ?? null,
-    seriesPosition: book.seriesPrimary?.position ?? null,
+    seriesPosition: book.seriesPrimary?.position != null ? String(book.seriesPrimary.position) : null,
     coverUrl: book.image ?? null,
+    source: 'audnexus',
   }
 }
 
-function buildProposal(folder, metadata, libraryRoot) {
+// Turn a folder name into a search query. Folder names arrive damaged in
+// several documented ways — CamelCase run-together exports, `_ep#` suffixes,
+// embedded ASINs, series-number prefixes — and Audible's search tolerates
+// leftover noise better than it tolerates missing word boundaries.
+function cleanTitle(name) {
+  return String(name ?? '')
+    .replace(/_ep\d+$/i, '')
+    .replace(/\s*\[[^\]]*\]\s*/g, ' ')
+    .replace(/^\d+(\.\d+)?\s*-\s*/, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+    .replace(/(\d)([a-zA-Z])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Search Audible and return the best-scoring candidate, or null when nothing
+// clears MIN_AUTO_MATCH_SCORE. Returns the score alongside so confidence
+// reflects the real strength of the match.
+async function searchBestMatch(title, author, region) {
+  const { results, error } = await audible.searchBooks(title, { author, region })
+  if (error) return { match: null, score: 0, error }
+  if (results.length === 0) return { match: null, score: 0, error: null }
+
+  const ranked = rankCandidates({ title, author }, results)
+  const best = ranked[0]
+  if (best.matchScore < MIN_AUTO_MATCH_SCORE) return { match: null, score: best.matchScore, error: null }
+
+  const { matchScore, ...metadata } = best
+  return { match: metadata, score: matchScore, error: null }
+}
+
+// Returns { metadata, error, fromCache, matchScore, notFoundReason }.
+// metadata is null when nothing matched; error is set only on network/HTTP
+// failure. `cache` is optional; when provided it both reads (skipping network
+// calls) and writes (storing hits and confirmed-not-found results).
+async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
+  if (_cancelled) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
+
+  if (folder.asin) {
+    const cached = cache?.getByAsin(folder.asin)
+    if (cached?.metadata) {
+      return { metadata: cached.metadata, error: null, fromCache: true, matchScore: 1 }
+    }
+    if (!cached?.notFound) {
+      const res = await fetchByAsin(folder.asin, region)
+      if (res.data) {
+        const meta = normalize(res.data)
+        cache?.setByAsin(folder.asin, { metadata: meta })
+        return { metadata: meta, error: null, fromCache: false, matchScore: 1 }
+      }
+      if (res.notFound) {
+        // A region miss is a property of the configured region, not of the
+        // book, so it is not cached as a permanent negative.
+        if (res.reason !== 'region_unavailable') {
+          cache?.setByAsin(folder.asin, { metadata: null, notFound: true, reason: res.reason })
+        }
+      } else if (res.error) {
+        return { metadata: null, error: res.error, fromCache: false, matchScore: 0 }
+      }
+    }
+    // fall through to title search — the ASIN may be stale or region-locked
+  }
+
+  const title = cleanTitle(folder.folderName)
+  const author = folder.segments.length > 1 ? folder.segments[0] : null
+
+  const cached = cache?.getBySearch(title, author)
+  if (cached?.metadata) {
+    return { metadata: cached.metadata, error: null, fromCache: true, matchScore: cached.matchScore ?? 0 }
+  }
+  if (cached?.notFound) {
+    return { metadata: null, error: null, fromCache: true, matchScore: cached.matchScore ?? 0 }
+  }
+
+  const { match, score, error } = await searchBestMatch(title, author, region)
+  if (error) return { metadata: null, error, fromCache: false, matchScore: 0 }
+
+  if (match) {
+    cache?.setBySearch(title, author, { metadata: match, matchScore: score })
+    if (match.asin) cache?.setByAsin(match.asin, { metadata: match })
+    return { metadata: match, error: null, fromCache: false, matchScore: score }
+  }
+
+  cache?.setBySearch(title, author, { metadata: null, notFound: true, matchScore: score })
+  return { metadata: null, error: null, fromCache: false, matchScore: score }
+}
+
+function buildProposal(folder, metadata, libraryRoot, options = {}) {
   const { asin, title, authors, seriesName, seriesPosition } = metadata
   const author = sanitizeSegment(authors[0] ?? 'Unknown Author') || 'Unknown Author'
-  const cleanTitle = sanitizeSegment(title) || 'Unknown Title'
+  const cleanBookTitle = sanitizeSegment(title) || 'Unknown Title'
   const cleanSeries = seriesName ? sanitizeSegment(seriesName) : null
   const asinSuffix = asin ? ` [${asin}]` : ''
 
@@ -151,9 +155,9 @@ function buildProposal(folder, metadata, libraryRoot) {
     const numStr = Number.isInteger(pos)
       ? String(pos).padStart(2, '0')
       : String(pos)
-    bookFolder = `${numStr} - ${cleanTitle}${asinSuffix}`
+    bookFolder = `${numStr} - ${cleanBookTitle}${asinSuffix}`
   } else {
-    bookFolder = `${cleanTitle}${asinSuffix}`
+    bookFolder = `${cleanBookTitle}${asinSuffix}`
   }
 
   const parts = [libraryRoot, author]
@@ -161,7 +165,7 @@ function buildProposal(folder, metadata, libraryRoot) {
   parts.push(bookFolder)
 
   const proposedPath = parts.join(path.sep)
-  const confidence = scoreConfidence(folder, metadata)
+  const confidence = scoreConfidence(folder, metadata, options.matchScore)
 
   return {
     ...folder,
@@ -172,46 +176,50 @@ function buildProposal(folder, metadata, libraryRoot) {
   }
 }
 
-function scoreConfidence(folder, metadata) {
+// Confidence in the *identification*, not in the desirability of the move.
+// An exact ASIN round-trip is as certain as this app gets; a title search is
+// only ever as good as its fuzzy score.
+function scoreConfidence(folder, metadata, matchScore) {
+  if (folder.asin && folder.asin === metadata.asin) return 1
+
+  if (typeof matchScore === 'number' && matchScore > 0) {
+    const lastName = metadata.authors?.[0]?.split(' ').pop() ?? ''
+    const authorBonus = lastName && folder.relativePath.includes(lastName) ? 0.05 : 0
+    return Math.max(0, Math.min(0.95, matchScore + authorBonus))
+  }
+
   let score = 0.5
-  if (folder.asin && folder.asin === metadata.asin) score += 0.4
   if (!folder.asin) score -= 0.1
-  const lastName = metadata.authors[0]?.split(' ').pop() ?? ''
+  const lastName = metadata.authors?.[0]?.split(' ').pop() ?? ''
   if (lastName && folder.relativePath.includes(lastName)) score += 0.1
   return Math.max(0, Math.min(1, score))
 }
 
-function cleanTitle(name) {
-  return name
-    .replace(/_ep\d+$/i, '')
-    .replace(/\s*\[[^\]]*\]\s*/g, '')
-    .replace(/^\d+(\.\d+)?\s*-\s*/, '')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .trim()
+// Edit-drawer helpers: a ranked candidate list for the match picker, and a
+// single normalized ASIN lookup for when the user pastes an ASIN directly.
+async function searchTitleMulti(title, author, { region = 'us' } = {}) {
+  const { results, error } = await audible.searchBooks(title, { author, region })
+  if (error) return { results: [], error }
+  return { results: rankCandidates({ title, author }, results), error: null }
 }
 
-// Edit-drawer helpers: return multiple matches and a normalised single
-// lookup, so the UI can show a picker.
-async function searchTitleMulti(title, author) {
-  await rateLimit()
-  const params = new URLSearchParams({ title })
-  if (author) params.set('author', author)
-  const res = await get(`${BASE_URL}/books?${params}`)
-  if (res.data && Array.isArray(res.data)) {
-    return { results: res.data.slice(0, 10).map(normalize), error: null }
-  }
-  return { results: [], error: res.error ?? null }
-}
-
-async function fetchOneByAsin(asin) {
-  const res = await fetchByAsin(asin)
+async function fetchOneByAsin(asin, { region = 'us' } = {}) {
+  const res = await fetchByAsin(asin, region)
   if (res.data) return { metadata: normalize(res.data), error: null }
-  if (res.notFound) return { metadata: null, error: null }
+  if (res.notFound) {
+    return {
+      metadata: null,
+      error: res.reason === 'region_unavailable'
+        ? 'not available in the configured Audible region'
+        : null,
+    }
+  }
   return { metadata: null, error: res.error ?? 'unknown error' }
 }
 
 module.exports = {
-  fetchMetadata, buildProposal, fetchByAsin, searchByTitle,
-  searchTitleMulti, fetchOneByAsin,
+  fetchMetadata, buildProposal, fetchByAsin, normalize, cleanTitle,
+  searchTitleMulti, fetchOneByAsin, searchBestMatch,
   cancel, resetCancel, isCancelled,
+  MIN_AUTO_MATCH_SCORE,
 }
