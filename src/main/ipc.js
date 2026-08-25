@@ -129,6 +129,19 @@ function registerHandlers(win) {
   // proposals.
   let enrichment = null
 
+  // The session holds every book, so writing it costs a full rewrite of a
+  // multi-megabyte file. Flushing every twenty books meant roughly fifty-five
+  // rewrites for a thousand-book library — and on a warm rescan, where the
+  // cache answers in seconds, all fifty-five landed at once.
+  //
+  // Time-based instead. The session is derivable: if the process dies, a
+  // rescan rebuilds it from the metadata cache in a few seconds, so a few
+  // seconds of unflushed progress is the right thing to risk to avoid the
+  // write amplification. The pending cap is a memory bound, not a durability
+  // one, and an execute always flushes first regardless.
+  const FLUSH_INTERVAL_MS = 3000
+  const FLUSH_MAX_PENDING = 250
+
   function flushSession() {
     if (!enrichment || enrichment.pendingWrites.size === 0) return
     const session = store.readSession()
@@ -140,9 +153,15 @@ function registerHandlers(win) {
       scan: { ...(session.scan ?? {}), ...enrichment.stats() },
     })
     updates.clear()
+    enrichment.lastFlushAt = Date.now()
+    enrichment.flushes++
   }
 
-  const FLUSH_EVERY = 20
+  function maybeFlushSession() {
+    if (!enrichment) return
+    const due = Date.now() - enrichment.lastFlushAt >= FLUSH_INTERVAL_MS
+    if (due || enrichment.pendingWrites.size >= FLUSH_MAX_PENDING) flushSession()
+  }
 
   async function runEnrichment(libraryPath, region, items, sessionCache) {
     let done = 0
@@ -152,6 +171,8 @@ function registerHandlers(win) {
     enrichment = {
       libraryPath,
       pendingWrites: new Map(),
+      lastFlushAt: Date.now(),
+      flushes: 0,
       stats: () => ({
         analysed: done,
         discovered: items.length,
@@ -174,7 +195,7 @@ function registerHandlers(win) {
       if (!win.isDestroyed()) {
         win.webContents.send('metadata:book', { book, done, total: items.length })
       }
-      if (enrichment.pendingWrites.size >= FLUSH_EVERY) flushSession()
+      maybeFlushSession()
     }
 
     metadataCache.save()
