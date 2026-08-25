@@ -233,7 +233,7 @@ export default function LibraryView({
           <button onClick={selectSafe} disabled={unselectedSafe.length === 0}>
             Select safe fixes{unselectedSafe.length > 0 ? ` (${unselectedSafe.length})` : ''}
           </button>
-          <button onClick={approveVisible} disabled={visibleFixable.length === 0}>Select all visible</button>
+          <button onClick={approveVisible} disabled={visibleFixable.length === 0}>Approve All Visible</button>
           <button onClick={skipVisible}>Clear visible</button>
           <button onClick={exportPlan} disabled={visibleFixable.length === 0}>Export plan</button>
           <button className="primary" onClick={onExecute} disabled={approved.size === 0}>
