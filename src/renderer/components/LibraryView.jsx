@@ -17,7 +17,8 @@ const FILTERS = [
   { id: 'bad_structure',label: 'Bad structure' },
   { id: 'duplicate',    label: 'Duplicate' },
   { id: 'no_match',     label: 'No match found' },
-  { id: 'cosmetic',     label: 'Cosmetic only' },
+  { id: 'title_differs',label: 'Title differs' },
+  { id: 'number_style', label: 'Number style' },
   { id: 'pending',      label: 'Still looking up' },
 ]
 
@@ -42,7 +43,12 @@ function matchFilter(book, id) {
   // in pieces: whichever underlying issue caused it, would this book end up in
   // a different directory? The diff already knows.
   if (id === 'location') return !!(book.diff?.author || book.diff?.series)
-  if (id === 'cosmetic') return !!book.cosmetic
+  // Split apart because they are different decisions. Restyling "1 -" to
+  // "01 -" is a convention choice across a whole series; changing a title is a
+  // judgement about one book. Bundling them meant approving one to get the
+  // other.
+  if (id === 'title_differs') return !!book.cosmetic && !!book.diff?.title
+  if (id === 'number_style') return !!book.cosmetic && !book.diff?.title && !!book.diff?.padding
   if (id === 'pending') return !!book.pending
   if (id === 'no_match') return !book.pending && !book.metadata
   if (id === 'bad_structure') return book.issues?.some(i => BAD_STRUCTURE.has(i.code))
@@ -81,10 +87,11 @@ export default function LibraryView({
     c.all = books.length
     for (const b of books) {
       if (b.issues?.length > 0) c.issues++
-      if (b.cosmetic) c.cosmetic++
       if (b.pending) c.pending++
       else if (!b.metadata) c.no_match++
       if (b.diff?.author || b.diff?.series) c.location++
+      if (b.cosmetic && b.diff?.title) c.title_differs++
+      if (b.cosmetic && !b.diff?.title && b.diff?.padding) c.number_style++
       let countedBadStructure = false
       for (const issue of (b.issues ?? [])) {
         if (BAD_STRUCTURE.has(issue.code)) {
