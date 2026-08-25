@@ -11,6 +11,7 @@ const { extractAsin } = require('./scanner')
 const { preflight } = require('./preflight')
 const metadataCache = require('./metadata-cache')
 const history = require('./history')
+const { diffLocation } = require('./structure')
 
 const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json')
 const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks', region: 'us' }
@@ -96,7 +97,18 @@ function registerHandlers(win) {
       let book
       if (metadata) {
         const proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
-        book = { ...proposal, issues: computeIssues(item, metadata), lookupError: null }
+        const diff = diffLocation(item.relativePath, path.relative(libraryPath, proposal.proposedPath))
+        book = {
+          ...proposal,
+          diff,
+          // `changed` means "a fix is on offer". Cosmetic drift — a subtitle
+          // the folder omits, or 1 vs 01 padding — is recorded but is not a
+          // fix, so it is neither offered nor counted as an issue.
+          changed: diff.structural,
+          cosmetic: diff.cosmetic,
+          issues: computeIssues(item, metadata, diff),
+          lookupError: null,
+        }
       } else {
         const issues = computeIssues(item, null)
         if (lookupError) {
@@ -108,6 +120,8 @@ function registerHandlers(win) {
           proposedPath: null,
           confidence: 0,
           changed: false,
+          cosmetic: false,
+          diff: null,
           issues,
           lookupError,
         }
@@ -169,11 +183,23 @@ function registerHandlers(win) {
       coverUrl: book.metadata?.coverUrl ?? null,
     }
     const rebuilt = audnexus.buildProposal(book, merged, session.libraryPath)
+    const diff = diffLocation(book.relativePath, path.relative(session.libraryPath, rebuilt.proposedPath))
 
-    // Persist back to the session so preflight will accept it on execute.
+    // A hand-edited match is an explicit instruction, so any difference it
+    // produces counts as a fix — including a title-only rename the automatic
+    // pass would have dismissed as cosmetic.
     const updatedBooks = session.books.map(b =>
       b.path === bookPath
-        ? { ...b, metadata: merged, proposedPath: rebuilt.proposedPath, changed: rebuilt.changed, confidence: rebuilt.confidence, edited: true }
+        ? {
+            ...b,
+            metadata: merged,
+            proposedPath: rebuilt.proposedPath,
+            diff,
+            changed: diff.changed,
+            cosmetic: false,
+            confidence: rebuilt.confidence,
+            edited: true,
+          }
         : b
     )
     store.writeSession({ ...session, books: updatedBooks })
