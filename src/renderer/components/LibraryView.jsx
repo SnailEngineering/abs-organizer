@@ -50,7 +50,7 @@ function searchText(book) {
 
 export default function LibraryView({
   books, approved, onApproveChange, onExecute, onRescan, onBack,
-  onBookUpdated, scanning, skipped, error,
+  onBookUpdated, scanning, skipped, scanInfo, error,
 }) {
   // Open on what needs attention. Landing on "All" buries the handful of
   // problems among thousands of correctly-filed books.
@@ -163,6 +163,15 @@ export default function LibraryView({
           </button>
         </div>
       </div>
+
+      {scanInfo?.cancelled && (
+        <div className="notice notice-warning">
+          Scan stopped early — <strong>{scanInfo.analysed}</strong> of{' '}
+          <strong>{scanInfo.discovered}</strong> books were analyzed. The rest have not been
+          looked at yet.
+          <button className="link-btn" onClick={onRescan} disabled={scanning}>Finish the scan</button>
+        </div>
+      )}
 
       {error && <p className="error-msg library-error">{error}</p>}
 

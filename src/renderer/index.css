@@ -563,3 +563,16 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .confirm-row { border-bottom: 1px solid var(--surface-2); padding-bottom: 0.5rem; }
 .confirm-row:last-of-type { border-bottom: none; padding-bottom: 0; }
 .confirm-more { font-size: 0.78rem; color: var(--text-muted); padding-top: 0.25rem; }
+
+/* --- Inline notices --- */
+.notice {
+  display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap;
+  padding: 0.55rem 1.25rem; font-size: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+.notice-warning {
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--text);
+}
+.notice-warning strong { color: var(--warning); }
+.notice .link-btn { padding: 0; }

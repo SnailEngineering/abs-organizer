@@ -133,24 +133,44 @@ function registerHandlers(win) {
 
     metadataCache.save()
 
+    // Cancelling breaks out of the lookup loop partway through. The books
+    // gathered so far are analysed correctly, but they are not the whole
+    // library, and a header confidently reading "340 books" over a library of
+    // 2,000 invites decisions made on a partial picture.
+    const cancelled = audnexus.isCancelled()
+    const analysed = books.length
+    const discovered = classified.length
+
     const issueCount = books.filter(b => b.issues.length > 0).length
     const errorSuffix = apiErrors > 0 ? ` · ${apiErrors} lookup error${apiErrors !== 1 ? 's' : ''}` : ''
     win.webContents.send('scan:progress', {
       phase: 'done',
-      message: `${books.length} books — ${issueCount} with issues · ${apiCalls} new lookups, ${books.length - apiCalls} from cache${errorSuffix}`,
+      message: cancelled
+        ? `Stopped — ${analysed} of ${discovered} books analyzed`
+        : `${analysed} books — ${issueCount} with issues · ${apiCalls} new lookups, ${analysed - apiCalls} from cache${errorSuffix}`,
       progress: 1,
     })
 
+    const scan = {
+      cancelled,
+      analysed,
+      discovered,
+      apiCalls,
+      apiErrors,
+      completedAt: new Date().toISOString(),
+    }
+
     store.writeSession({
       libraryPath,
-      scannedAt: new Date().toISOString(),
-      total: books.length,
+      scannedAt: scan.completedAt,
+      total: analysed,
       books,
       skipped,
+      scan,
       approvedPaths: [],
     })
 
-    return { total: books.length, books, skipped, apiCalls }
+    return { total: analysed, books, skipped, scan, apiCalls }
   })
 
   ipcMain.handle('library:cancel', () => audnexus.cancel())
