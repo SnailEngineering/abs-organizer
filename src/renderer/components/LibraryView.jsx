@@ -15,6 +15,16 @@ const FILTERS = [
 
 const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly'])
 
+// A fix is "safe" when the book was identified by an exact Audible ID
+// round-trip or a near-certain title match. These are the ones worth
+// offering as a one-click bulk selection; anything less certain should be
+// looked at individually.
+const SAFE_CONFIDENCE = 0.9
+
+function isSafeFix(book) {
+  return book.changed && !!book.proposedPath && (book.confidence ?? 0) >= SAFE_CONFIDENCE
+}
+
 function matchFilter(book, id) {
   if (id === 'all') return true
   if (id === 'issues') return book.issues?.length > 0
@@ -41,11 +51,19 @@ export default function LibraryView({ books, approved, onApproveChange, onExecut
 
   const filtered = useMemo(() => books.filter(b => matchFilter(b, activeFilter)), [books, activeFilter])
 
-  const visibleFixable = filtered.filter(b => b.changed)
+  const visibleFixable = filtered.filter(b => b.changed && !!b.proposedPath)
+  const visibleSafe = filtered.filter(isSafeFix)
+  const unselectedSafe = visibleSafe.filter(b => !approved.has(b.path))
 
   function toggle(bookPath) {
     const next = new Set(approved)
     next.has(bookPath) ? next.delete(bookPath) : next.add(bookPath)
+    onApproveChange(next)
+  }
+
+  function selectSafe() {
+    const next = new Set(approved)
+    visibleSafe.forEach(b => next.add(b.path))
     onApproveChange(next)
   }
 
@@ -78,7 +96,10 @@ export default function LibraryView({ books, approved, onApproveChange, onExecut
         </div>
         <div className="library-actions">
           <button onClick={onRescan} disabled={scanning}>{scanning ? 'Scanning…' : 'Re-scan'}</button>
-          <button onClick={approveVisible} disabled={visibleFixable.length === 0}>Approve visible</button>
+          <button onClick={selectSafe} disabled={unselectedSafe.length === 0}>
+            Select safe fixes{unselectedSafe.length > 0 ? ` (${unselectedSafe.length})` : ''}
+          </button>
+          <button onClick={approveVisible} disabled={visibleFixable.length === 0}>Select all visible</button>
           <button onClick={skipVisible}>Clear visible</button>
           <button className="primary" onClick={onExecute} disabled={approved.size === 0}>
             Fix {approved.size} item{approved.size !== 1 ? 's' : ''}

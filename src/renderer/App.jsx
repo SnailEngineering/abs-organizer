@@ -48,15 +48,9 @@ export default function App() {
   function handleResume(session) {
     setLibraryPath(session.libraryPath)
     setBooks(session.books ?? [])
-    const savedApproved = new Set(session.approvedPaths ?? [])
-    if (savedApproved.size > 0) {
-      setApproved(savedApproved)
-    } else {
-      // Default to approving high-confidence fixable items
-      setApproved(new Set(
-        (session.books ?? []).filter(b => b.changed && (b.confidence ?? 0) >= 0.8).map(b => b.path)
-      ))
-    }
+    // Nothing is selected on the user's behalf. Bulk selection is available
+    // as an explicit action in the library view; see `Select safe fixes`.
+    setApproved(new Set(session.approvedPaths ?? []))
     setSavedSession(null)
     setView('library')
   }
@@ -76,12 +70,11 @@ export default function App() {
       window.electron.saveSettings({ libraryPath: libPath })
       const { books: fetched } = await window.electron.scanLibrary(libPath)
       setBooks(fetched)
-      // Re-apply any previously saved approved selections that still exist
+      // Re-apply previously saved selections, but never select on the user's
+      // behalf: moving folders is the user's decision to make explicitly.
       const session = await window.electron.getSession()
-      const savedApproved = new Set(session?.approvedPaths ?? [])
-      setApproved(savedApproved.size > 0 ? savedApproved :
-        new Set(fetched.filter(b => b.changed && (b.confidence ?? 0) >= 0.8).map(b => b.path))
-      )
+      const stillPresent = new Set(fetched.map(b => b.path))
+      setApproved(new Set((session?.approvedPaths ?? []).filter(p => stillPresent.has(p))))
       setView('library')
     } catch (err) {
       setError(err.message)
