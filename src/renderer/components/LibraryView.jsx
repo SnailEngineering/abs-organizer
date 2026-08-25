@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react'
 import BookCard from './BookCard'
 import EditDrawer from './EditDrawer'
 import useListNavigation from './useListNavigation'
+import { findDuplicates, duplicateInfoFor } from '../../shared/duplicates.mjs'
 
 const FILTERS = [
   { id: 'issues',       label: 'Needs attention' },
@@ -62,6 +63,7 @@ export default function LibraryView({
   )
   const [query, setQuery] = useState('')
   const [editingPath, setEditingPath] = useState(null)
+  const [keepChoices, setKeepChoices] = useState(() => new Map())
   const searchRef = useRef(null)
   const editingBook = books.find(b => b.path === editingPath) ?? null
 
@@ -85,6 +87,40 @@ export default function LibraryView({
     return c
   }, [books])
 
+  const duplicateGroups = useMemo(() => findDuplicates(books), [books])
+
+  // Only the copy the user is keeping may be acted on; the rest would race it
+  // to the same destination.
+  const suppressed = useMemo(() => {
+    const out = new Set()
+    for (const group of duplicateGroups.values()) {
+      const keep = keepChoices.get(group.key) ?? group.suggested
+      for (const b of group.books) if (b.path !== keep) out.add(b.path)
+    }
+    return out
+  }, [duplicateGroups, keepChoices])
+
+  function chooseKeeper(key, bookPath) {
+    setKeepChoices(prev => {
+      const next = new Map(prev)
+      next.set(key, bookPath)
+      return next
+    })
+    // Standing a copy down must also unselect it, or a stale approval sails
+    // through into the batch.
+    const group = duplicateGroups.get(key)
+    if (group) {
+      const nextApproved = new Set(approved)
+      for (const b of group.books) if (b.path !== bookPath) nextApproved.delete(b.path)
+      onApproveChange(nextApproved)
+    }
+  }
+
+  const canFix = useMemo(
+    () => book => book.changed && !!book.proposedPath && !suppressed.has(book.path),
+    [suppressed]
+  )
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const byFilter = books.filter(b => matchFilter(b, activeFilter))
@@ -92,8 +128,8 @@ export default function LibraryView({
     return byFilter.filter(b => searchText(b).includes(q))
   }, [books, activeFilter, query])
 
-  const visibleFixable = filtered.filter(b => b.changed && !!b.proposedPath)
-  const visibleSafe = filtered.filter(isSafeFix)
+  const visibleFixable = filtered.filter(canFix)
+  const visibleSafe = filtered.filter(b => canFix(b) && isSafeFix(b))
   const unselectedSafe = visibleSafe.filter(b => !approved.has(b.path))
 
   function toggle(bookPath) {
@@ -105,7 +141,7 @@ export default function LibraryView({
   const { cursor, setCursor, visibleCount, containerRef, sentinelRef, hasMore, grow } =
     useListNavigation({
       items: filtered,
-      onApprove: book => { if (book.changed && book.proposedPath) toggle(book.path) },
+      onApprove: book => { if (canFix(book)) toggle(book.path) },
       onEdit: book => { if (!book.pending) setEditingPath(book.path) },
       onSearchFocus: () => searchRef.current?.focus(),
     })
@@ -226,6 +262,9 @@ export default function LibraryView({
             index={i}
             focused={cursor === i}
             approved={approved.has(book.path)}
+            fixable={canFix(book)}
+            duplicate={duplicateInfoFor(book, duplicateGroups, keepChoices)}
+            onChooseKeeper={chooseKeeper}
             onToggle={() => toggle(book.path)}
             onFocus={() => setCursor(i)}
             onEdit={() => setEditingPath(book.path)}

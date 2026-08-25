@@ -18,13 +18,18 @@ function describeDiff(diff) {
   return out
 }
 
-export default function BookCard({ book, approved, onToggle, onEdit, index, focused, onFocus }) {
+export default function BookCard({
+  book, approved, onToggle, onEdit, index, focused, onFocus,
+  fixable, duplicate, onChooseKeeper,
+}) {
   const { metadata, issues, confidence, diff } = book
   const hasIssues = issues?.length > 0
-  const canFix = book.changed && !!book.proposedPath
+  const canFix = fixable ?? (book.changed && !!book.proposedPath)
+  const standDown = duplicate && !duplicate.isKeeper
 
   let cardClass = 'book-card'
   if (focused) cardClass += ' focused'
+  if (standDown) cardClass += ' stood-down'
   if (book.pending) cardClass += ' pending'
   else if (canFix && approved) cardClass += ' has-issues approved'
   else if (hasIssues) cardClass += ' has-issues'
@@ -74,12 +79,38 @@ export default function BookCard({ book, approved, onToggle, onEdit, index, focu
           to={canFix ? book.proposedRelativePath : null}
           summary={canFix ? describeDiff(diff) : null}
         />
+
+        {duplicate && (
+          <div className="dup-panel">
+            <div className="dup-lead">
+              {duplicate.count} copies of this book.{' '}
+              {duplicate.isKeeper
+                ? 'This is the copy that will be fixed.'
+                : 'Another copy is the one that will be fixed.'}
+            </div>
+            {duplicate.others.map(other => (
+              <div key={other.path} className="dup-other">
+                <code>{other.relativePath}</code>
+                <button
+                  className="link-btn"
+                  onClick={() => onChooseKeeper?.(duplicate.key, other.path)}
+                >
+                  Keep this one instead
+                </button>
+              </div>
+            ))}
+            <div className="dup-note">
+              Nothing is deleted — move the copy you want and remove the other yourself.
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="card-right">
         {book.pending && <span className="pending-note">Looking up…</span>}
         {!book.pending && !hasIssues && !canFix && <span className="clean-badge" title="Correctly filed">✓</span>}
-        {!book.pending && hasIssues && !canFix && <span className="no-fix-note">No fix found</span>}
+        {standDown && <span className="no-fix-note">Duplicate — standing by</span>}
+        {!book.pending && !standDown && hasIssues && !canFix && <span className="no-fix-note">No fix found</span>}
         {canFix && (
           <>
             <button

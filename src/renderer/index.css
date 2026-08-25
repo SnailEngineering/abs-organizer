@@ -537,3 +537,21 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
   background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 3px; padding: 0.05rem 0.3rem; color: var(--text);
 }
+
+/* --- Duplicate resolution --- */
+.book-card.stood-down { opacity: 0.62; }
+.dup-panel {
+  margin-top: 0.4rem; padding: 0.5rem 0.65rem;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+  border-radius: var(--radius);
+  display: flex; flex-direction: column; gap: 0.3rem;
+}
+.dup-lead { font-size: 0.75rem; color: var(--text); }
+.dup-other { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.dup-other code {
+  font-family: 'SF Mono', ui-monospace, monospace; font-size: 0.7rem;
+  color: var(--text-muted); word-break: break-all;
+}
+.dup-other .link-btn { font-size: 0.7rem; padding: 0; flex-shrink: 0; }
+.dup-note { font-size: 0.68rem; color: var(--text-muted); }
