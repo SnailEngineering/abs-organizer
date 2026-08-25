@@ -17,7 +17,9 @@ function initialFields(book) {
 }
 
 const POSITION_RE = /^\d+(\.\d+)?$/
-const ASIN_RE = /^[B][A-Z0-9]{9}$/
+// Mirrors isAsin() in src/main/asin.js — both B-prefixed and numeric
+// (ISBN-style) Audible IDs are valid.
+const ASIN_RE = /^(B[A-Z0-9]{9}|\d{9}[\dX])$/i
 
 function validate(fields) {
   const errors = {}
@@ -28,7 +30,7 @@ function validate(fields) {
     errors.seriesName = 'Needed for a numbered book'
   }
   if (fields.asin && !ASIN_RE.test(fields.asin.trim())) {
-    errors.asin = 'Audible IDs look like B003P2WO5E'
+    errors.asin = 'Looks like B003P2WO5E or 1478948000'
   }
   if (!fields.title.trim()) {
     errors.title = 'Required'

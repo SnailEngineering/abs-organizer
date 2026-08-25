@@ -1,8 +1,9 @@
 const fsp = require('fs/promises')
 const path = require('path')
 
+const { extractAsin, ASIN_BODY } = require('./asin')
+
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.aac', '.ogg', '.flac', '.wav', '.opus'])
-const ASIN_RE = /\[([B][A-Z0-9]{9})\]/
 
 // How deep below the library root to look for book folders.
 const MAX_DEPTH = 5
@@ -32,12 +33,7 @@ const DISC_PART_RE = new RegExp(
 // A child that carries an Audible ID or a `## - Title` prefix is a book in its
 // own right, whatever else its name looks like. One of those among the
 // children means this folder is a shelf, not a book.
-const BOOK_SHAPED_RE = /\[[B][A-Z0-9]{9}\]|^\d+(?:\.\d+)?\s*-\s+\S/
-
-function extractAsin(name) {
-  const match = name.match(ASIN_RE)
-  return match ? match[1] : null
-}
+const BOOK_SHAPED_RE = new RegExp(`\\[${ASIN_BODY}\\]|^\\d+(?:\\.\\d+)?\\s*-\\s+\\S`, 'i')
 
 function isDiscPartName(name) {
   return DISC_PART_RE.test(name.trim())

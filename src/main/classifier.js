@@ -1,6 +1,7 @@
+const { extractAsin } = require('./asin')
+
 const SERIES_NUMBER_RE = /^\d+(\.\d+)?\s*-\s/
 const EP_EXPORT_RE = /_ep\d+$/i
-const ASIN_IN_NAME_RE = /\[[B][A-Z0-9]{9}\]/
 const CAMEL_JUNCTION_RE = /[a-z][A-Z]/
 const BOOKS_FLAT_RE = /^books$/i
 
@@ -27,7 +28,7 @@ function classify(folder) {
 
   if (depth === 1) {
     // author/book — clean if it has an ASIN; otherwise anomaly until metadata can confirm
-    return ASIN_IN_NAME_RE.test(folderName) ? 'clean' : 'anomaly'
+    return extractAsin(folderName) ? 'clean' : 'anomaly'
   }
 
   return 'anomaly'

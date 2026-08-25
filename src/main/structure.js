@@ -1,4 +1,5 @@
 const path = require('path')
+const { extractAsin, sameAsin, ASIN_BODY } = require('./asin')
 
 // Compare a book's current location against its proposed one component by
 // component, so the app can tell a structural fix from cosmetic drift.
@@ -11,7 +12,7 @@ const path = require('path')
 // rewrite the title text.
 
 const NUMBERED_RE = /^(\d+(?:\.\d+)?)\s*-\s*(.*)$/
-const ASIN_SUFFIX_RE = /\s*\[([B][A-Z0-9]{9})\]\s*$/
+const ASIN_SUFFIX_RE = new RegExp(`\\s*\\[${ASIN_BODY}\\]\\s*$`, 'i')
 
 // Split "01 - The Way of Kings [B003P2WO5E]" into its parts.
 function parseBookFolder(name) {
@@ -25,9 +26,8 @@ function parseBookFolder(name) {
     rest = numbered[2].trim()
   }
 
-  const withAsin = rest.match(ASIN_SUFFIX_RE)
-  if (withAsin) {
-    asin = withAsin[1]
+  if (ASIN_SUFFIX_RE.test(rest)) {
+    asin = extractAsin(rest)
     rest = rest.replace(ASIN_SUFFIX_RE, '').trim()
   }
 
@@ -72,7 +72,7 @@ function diffLocation(currentRelative, proposedRelative) {
     series: a.series !== b.series,
     number: !sameNumber(a.number, b.number),
     padding: sameNumber(a.number, b.number) && String(a.number) !== String(b.number),
-    asin: a.asin !== b.asin,
+    asin: !sameAsin(a.asin, b.asin),
     title: a.title !== b.title,
   }
 

@@ -72,3 +72,11 @@ test('classifyAll: unique ASINs untouched', () => {
   assert.notEqual(out[0].classification, 'duplicate')
   assert.notEqual(out[1].classification, 'duplicate')
 })
+
+test('classify: a numeric Audible ID counts as an identified book', () => {
+  const folder = {
+    folderName: 'Billion Dollar Whale [1478948000]',
+    segments: ['Bradley Hope', 'Billion Dollar Whale [1478948000]'],
+  }
+  assert.equal(classify(folder), 'clean')
+})
