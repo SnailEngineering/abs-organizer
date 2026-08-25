@@ -27,8 +27,11 @@ const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly', 'deep_nesti
 // as a one-click bulk selection; anything less certain deserves a look.
 const SAFE_CONFIDENCE = 0.9
 
+// Bulk selection covers structural fixes only. A title rename is a matter of
+// taste even when the identification is certain, so it is always a deliberate
+// per-book choice.
 function isSafeFix(book) {
-  return book.changed && !!book.proposedPath && (book.confidence ?? 0) >= SAFE_CONFIDENCE
+  return book.structural && !!book.proposedPath && (book.confidence ?? 0) >= SAFE_CONFIDENCE
 }
 
 function matchFilter(book, id) {

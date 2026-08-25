@@ -153,8 +153,42 @@ function formatPosition(seriesPosition) {
   return Number.isInteger(pos) ? String(pos).padStart(2, '0') : String(pos)
 }
 
+// Audnexus is inconsistent about subtitles: some records keep them in the
+// separate `subtitle` field, others fold them into `title` ("FREE: The Future
+// of a Radical Price"). Folder names stay short, so the subtitle is stripped
+// when it can be identified.
+function shortTitle(metadata) {
+  const title = String(metadata?.title ?? '').trim()
+  if (!title) return title
+
+  const subtitle = String(metadata?.subtitle ?? '').trim()
+  if (subtitle) {
+    const lower = title.toLowerCase()
+    const at = lower.lastIndexOf(subtitle.toLowerCase())
+    if (at > 0) {
+      const head = title.slice(0, at).replace(/[\s:—–-]+$/, '').trim()
+      if (head) return head
+    }
+  }
+
+  // No usable subtitle field: fall back to the first colon, which is how
+  // Audible writes them. Requires text either side so "1984: " or ": Part 2"
+  // alone cannot swallow the whole title.
+  const split = title.match(/^(.+?):\s+\S/)
+  return split ? split[1].trim() : title
+}
+
+// Titles a folder may already be using without it counting as wrong. Both the
+// short form and the full official one are legitimate, so a folder matching
+// either is left alone rather than renamed to the other — the point is to fix
+// bad names, not to churn good ones.
+function acceptableTitles(metadata) {
+  return [shortTitle(metadata), String(metadata?.title ?? '').trim()].filter(Boolean)
+}
+
 function buildProposal(folder, metadata, libraryRoot, options = {}) {
-  const { asin, title, authors, seriesName, seriesPosition } = metadata
+  const { asin, authors, seriesName, seriesPosition } = metadata
+  const title = options.keepTitle || shortTitle(metadata)
   const author = sanitizeSegment(authors[0] ?? 'Unknown Author') || 'Unknown Author'
   const cleanBookTitle = sanitizeSegment(title) || 'Unknown Title'
   const cleanSeries = seriesName ? sanitizeSegment(seriesName) : null
@@ -229,6 +263,7 @@ async function fetchOneByAsin(asin, { region = 'us' } = {}) {
 module.exports = {
   fetchMetadata, buildProposal, fetchByAsin, normalize, cleanTitle,
   searchTitleMulti, fetchOneByAsin, searchBestMatch, formatPosition,
+  shortTitle, acceptableTitles,
   cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE,
 }

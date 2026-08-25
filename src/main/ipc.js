@@ -11,7 +11,8 @@ const { extractAsin } = require('./scanner')
 const { preflight } = require('./preflight')
 const metadataCache = require('./metadata-cache')
 const history = require('./history')
-const { diffLocation } = require('./structure')
+const { diffLocation, parseBookFolder } = require('./structure')
+const { compact } = require('./match')
 
 const SETTINGS_PATH = path.join(app.getPath('userData'), 'settings.json')
 const DEFAULT_SETTINGS = { libraryPath: '/Volumes/CoyoteLake/Audiobooks', region: 'us' }
@@ -57,18 +58,36 @@ function registerHandlers(win) {
     }
 
     if (metadata) {
-      const proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
-      const proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
-      const diff = diffLocation(item.relativePath, proposedRelativePath)
+      let proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
+      let proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
+      let diff = diffLocation(item.relativePath, proposedRelativePath)
+
+      // Both the short title and the full official one are legitimate names.
+      // If the folder already uses either, keep what it has rather than
+      // renaming it to the other — the job is fixing bad names, not churning
+      // good ones. "The Lion: Son of the Forest" should not become "The Lion".
+      if (diff.title) {
+        const current = parseBookFolder(item.folderName).title
+        const accepted = audnexus.acceptableTitles(metadata)
+          .some(t => compact(t) === compact(current))
+        if (accepted) {
+          proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore, keepTitle: current })
+          proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
+          diff = diffLocation(item.relativePath, proposedRelativePath)
+        }
+      }
       return {
         book: {
           ...proposal,
           proposedRelativePath,
           diff,
-          // `changed` means "a fix is on offer". Cosmetic drift — a subtitle
-          // the folder omits, or 1 vs 01 padding — is recorded but is not a
-          // fix, so it is neither offered nor counted as an issue.
-          changed: diff.structural,
+          // Any difference is offerable; `structural` is what separates a
+          // misplaced book from a cosmetic one. Cosmetic changes stay out of
+          // the issue counts and out of bulk selection, but the user can still
+          // see the proposed name and approve it — suppressing them entirely
+          // made title cleanup impossible except one book at a time.
+          changed: diff.changed,
+          structural: diff.structural,
           cosmetic: diff.cosmetic,
           issues: computeIssues(item, metadata, diff),
           lookupError: null,
@@ -324,6 +343,7 @@ function registerHandlers(win) {
             proposedRelativePath,
             diff,
             changed: diff.changed,
+            structural: diff.structural,
             cosmetic: false,
             confidence: rebuilt.confidence,
             edited: true,
@@ -387,6 +407,7 @@ function registerHandlers(win) {
           asin: extractAsin(newName),
           issues: [],
           changed: false,
+          structural: false,
           cosmetic: false,
           diff: null,
           proposedPath: null,

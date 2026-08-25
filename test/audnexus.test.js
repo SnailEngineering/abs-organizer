@@ -4,7 +4,7 @@ const path = require('node:path')
 
 // audnexus.js calls electron-app-internal modules indirectly through paths.js;
 // but cleanTitle/buildProposal are pure. We require the module after a guard:
-const { buildProposal } = require('../src/main/audnexus')
+const { buildProposal, shortTitle, acceptableTitles } = require('../src/main/audnexus')
 
 const ROOT = path.sep === '/' ? '/lib' : 'C:\\lib'
 const join = (...p) => p.join(path.sep)
@@ -53,7 +53,7 @@ test('buildProposal: standalone has no series folder, ASIN suffix', () => {
   assert.equal(r.proposedPath, join(ROOT, 'Brandon Sanderson', 'Warbreaker [B003EZYDBO]'))
 })
 
-test('buildProposal: titles with colons become safe path segments', () => {
+test('buildProposal: a subtitle after a colon is dropped from the folder name', () => {
   const r = buildProposal(folder(), {
     asin: 'B0AA',
     title: 'Oathbringer: Book Three',
@@ -61,10 +61,37 @@ test('buildProposal: titles with colons become safe path segments', () => {
     seriesName: 'The Stormlight Archive',
     seriesPosition: 3,
   }, ROOT)
-  // The colon must not become a real path separator — relative path under
-  // root must be exactly author/series/book
   assert.equal(path.relative(ROOT, r.proposedPath).split(path.sep).length, 3)
-  assert.ok(path.basename(r.proposedPath).includes('Oathbringer - Book Three'))
+  assert.equal(path.basename(r.proposedPath), '03 - Oathbringer [B0AA]')
+})
+
+test('buildProposal: a colon in a kept title never becomes a path separator', () => {
+  // keepTitle bypasses subtitle shortening, so this is the path where a colon
+  // can still reach the filesystem.
+  const r = buildProposal(folder(), {
+    asin: 'B0AA',
+    title: 'The Lion: Son of the Forest',
+    authors: ['Mike Brooks'],
+    seriesName: null,
+    seriesPosition: null,
+  }, ROOT, { keepTitle: 'The Lion: Son of the Forest' })
+  assert.equal(path.relative(ROOT, r.proposedPath).split(path.sep).length, 2)
+  assert.equal(path.basename(r.proposedPath), 'The Lion - Son of the Forest [B0AA]')
+})
+
+test('shortTitle: prefers the separate subtitle field when there is one', () => {
+  assert.equal(shortTitle({ title: 'Billion Dollar Whale', subtitle: 'The Man Who Fooled Wall Street' }), 'Billion Dollar Whale')
+  assert.equal(shortTitle({ title: 'Oathbringer: Book Three of the Stormlight Archive', subtitle: 'Book Three of the Stormlight Archive' }), 'Oathbringer')
+})
+
+test('shortTitle: leaves a title alone when there is nothing to strip', () => {
+  assert.equal(shortTitle({ title: 'Project Hail Mary' }), 'Project Hail Mary')
+  assert.equal(shortTitle({ title: 'So, Anyway...' }), 'So, Anyway...')
+})
+
+test('acceptableTitles: both the short and the full form are legitimate', () => {
+  const m = { title: 'FREE: The Future of a Radical Price' }
+  assert.deepEqual(acceptableTitles(m), ['FREE', 'FREE: The Future of a Radical Price'])
 })
 
 test('buildProposal: author with slash does not create an unintended folder', () => {
