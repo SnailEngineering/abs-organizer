@@ -230,111 +230,6 @@ progress {
 progress::-webkit-progress-bar { background: var(--surface-2); border-radius: 3px; }
 progress::-webkit-progress-value { background: var(--primary); border-radius: 3px; }
 
-/* --- Proposals view --- */
-.proposals-view { display: flex; flex-direction: column; height: 100vh; }
-
-.proposals-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.875rem 1.25rem;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  gap: 1rem;
-}
-.proposals-header h2 { font-size: 1rem; font-weight: 500; flex-shrink: 0; }
-.header-actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
-
-.proposals-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 1rem 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
-}
-.proposals-empty { color: var(--text-muted); font-size: 0.9rem; text-align: center; padding: 3rem; }
-
-/* --- Proposal card --- */
-.proposal-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.875rem;
-  padding: 0.875rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  transition: border-color 0.12s, opacity 0.12s;
-}
-.proposal-card.approved { border-color: var(--success); }
-.proposal-card.skipped { opacity: 0.55; }
-
-.cover-img {
-  width: 60px;
-  height: 60px;
-  object-fit: cover;
-  border-radius: 4px;
-  flex-shrink: 0;
-  background: var(--surface-2);
-}
-.cover-placeholder {
-  width: 60px;
-  height: 60px;
-  border-radius: 4px;
-  background: var(--surface-2);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.5rem;
-}
-
-.card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-
-.badges { display: flex; gap: 0.35rem; flex-wrap: wrap; }
-.badge {
-  font-size: 0.65rem;
-  padding: 0.15rem 0.45rem;
-  border-radius: 999px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-.badge-clean           { background: var(--success); color: #000; }
-.badge-needs_number    { background: var(--warning); color: #000; }
-.badge-flat_books      { background: var(--danger); color: #fff; }
-.badge-ep_export       { background: #a29bfe; color: #000; }
-.badge-duplicate       { background: var(--danger); color: #fff; }
-.badge-root_level_series_book { background: var(--warning); color: #000; }
-.badge-anomaly         { background: var(--text-muted); color: #fff; }
-
-.badge-conf-high   { background: var(--success); color: #000; }
-.badge-conf-medium { background: var(--warning); color: #000; }
-.badge-conf-low    { background: var(--danger); color: #fff; }
-
-.paths { display: flex; flex-direction: column; gap: 0.15rem; }
-.path-line {
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 0.72rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-}
-.path-line.to { color: var(--text); }
-.path-arrow { font-size: 0.7rem; color: var(--primary); }
-
-.meta-line { font-size: 0.78rem; color: var(--text-muted); }
-
-.card-action { flex-shrink: 0; align-self: center; }
-.btn-approve { border-color: var(--success); color: var(--success); }
-.btn-approve:hover:not(:disabled) { background: var(--success); color: #000; border-color: var(--success); }
-.btn-skip    { border-color: var(--danger); color: var(--danger); }
-.btn-skip:hover:not(:disabled) { background: var(--danger); color: #fff; border-color: var(--danger); }
-
 /* --- Summary view --- */
 .summary-view {
   flex: 1;
@@ -429,6 +324,18 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .list-empty { color: var(--text-muted); font-size: 0.875rem; text-align: center; padding: 3rem; }
 
 /* --- Book card --- */
+.cover-img {
+  width: 60px; height: 60px; object-fit: cover; border-radius: 4px;
+  flex-shrink: 0; background: var(--surface-2);
+}
+.cover-placeholder {
+  width: 60px; height: 60px; border-radius: 4px; background: var(--surface-2);
+  flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 1.5rem;
+}
+.card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.badges { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+
 .book-card {
   display: flex; align-items: flex-start; gap: 0.875rem; padding: 0.75rem 0.875rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
