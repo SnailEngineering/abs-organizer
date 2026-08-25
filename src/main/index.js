@@ -1,8 +1,53 @@
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
 
 const isDev = !app.isPackaged
+const DEV_ORIGIN = 'http://localhost:5173'
+
+// Cover art comes from Audible's image CDN; everything else the renderer needs
+// is bundled. Network calls all happen in the main process, so the renderer
+// has no reason to reach anywhere else.
+const IMAGE_HOSTS = 'https://m.media-amazon.com https://*.media-amazon.com https://*.ssl-images-amazon.com'
+
+function contentSecurityPolicy() {
+  if (isDev) {
+    // Vite serves modules over HTTP and pushes updates over a websocket.
+    return [
+      `default-src 'self' ${DEV_ORIGIN}`,
+      `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${DEV_ORIGIN}`,
+      `style-src 'self' 'unsafe-inline' ${DEV_ORIGIN}`,
+      `img-src 'self' data: blob: ${IMAGE_HOSTS}`,
+      `connect-src 'self' ${DEV_ORIGIN} ws://localhost:5173`,
+      "object-src 'none'",
+      "frame-src 'none'",
+    ].join('; ')
+  }
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob: ${IMAGE_HOSTS}`,
+    "connect-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+  ].join('; ')
+}
+
+function applySecurityPolicy() {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [contentSecurityPolicy()],
+      },
+    })
+  })
+
+  // Nothing in this app should ever ask for a camera, a microphone or a
+  // location, so no permission request has a legitimate reason to succeed.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -16,13 +61,27 @@ function createWindow() {
       preload: path.join(__dirname, '../preload/preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      // The preload only bridges ipcRenderer, which works sandboxed. There is
+      // no reason for renderer-side code to hold Node privileges.
+      sandbox: true,
     },
   })
 
+  // The renderer is a fixed local document. Anything that tries to navigate it
+  // elsewhere, or open a window, is not something this app asked for — send
+  // real links to the user's browser instead.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event, url) => {
+    const allowed = isDev ? url.startsWith(DEV_ORIGIN) : url.startsWith('file://')
+    if (!allowed) event.preventDefault()
+  })
+
   if (isDev) {
-    win.loadURL('http://localhost:5173')
-    win.webContents.openDevTools()
+    win.loadURL(DEV_ORIGIN)
+    win.webContents.openDevTools({ mode: 'detach' })
   } else {
     win.loadFile(path.join(__dirname, '../../dist/index.html'))
   }
@@ -31,6 +90,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  applySecurityPolicy()
   const win = createWindow()
   registerHandlers(win)
 
