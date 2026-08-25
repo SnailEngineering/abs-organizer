@@ -2,24 +2,40 @@ import React, { useState, useMemo, useEffect, useRef } from 'react'
 import BookCard from './BookCard'
 import EditDrawer from './EditDrawer'
 import useListNavigation from './useListNavigation'
+import FilterBar from './FilterBar'
 import { findDuplicates, duplicateInfoFor } from '../../shared/duplicates.mjs'
 
 const FILTERS = [
-  { id: 'issues',       label: 'Needs attention' },
-  { id: 'all',          label: 'All' },
-  { id: 'location',     label: 'Wrong location' },
-  { id: 'missing_asin', label: 'Missing ASIN' },
-  { id: 'wrong_author', label: 'Wrong author' },
-  { id: 'multi_author', label: 'Multi-author path' },
-  { id: 'needs_number', label: 'Missing series #' },
-  { id: 'wrong_number', label: 'Wrong series #' },
-  { id: 'root_level_series_book', label: 'Belongs in series' },
-  { id: 'bad_structure',label: 'Bad structure' },
-  { id: 'duplicate',    label: 'Duplicate' },
-  { id: 'no_match',     label: 'No match found' },
-  { id: 'title_differs',label: 'Title differs' },
-  { id: 'number_style', label: 'Number style' },
-  { id: 'pending',      label: 'Still looking up' },
+  { id: 'issues', label: 'Needs attention',
+    help: 'Everything with something wrong. The default working list.' },
+  { id: 'all', label: 'All',
+    help: 'Every book found, including the ones already filed correctly.' },
+  { id: 'location', label: 'Wrong location',
+    help: 'Would end up in a different author or series folder. The broadest placement filter.' },
+  { id: 'missing_asin', label: 'Missing ASIN',
+    help: 'No Audible ID in the folder name, though one was found for the book.' },
+  { id: 'wrong_author', label: 'Wrong author',
+    help: "The author folder doesn't match the book's first credited author." },
+  { id: 'multi_author', label: 'Multi-author path',
+    help: 'Folder names two or more authors. The target layout files under the first.' },
+  { id: 'needs_number', label: 'Missing series #',
+    help: 'Part of a series, but the folder carries no position number.' },
+  { id: 'wrong_number', label: 'Wrong series #',
+    help: 'The position in the folder name disagrees with the series.' },
+  { id: 'root_level_series_book', label: 'Belongs in series',
+    help: 'Sits directly under the author but belongs inside a series folder.' },
+  { id: 'bad_structure', label: 'Bad structure',
+    help: 'Old _ep# exports, books outside any author folder, names with no word breaks, and folders nested too deep.' },
+  { id: 'duplicate', label: 'Duplicate',
+    help: 'The same book found in more than one place. Pick which copy to keep.' },
+  { id: 'no_match', label: 'No match found',
+    help: 'Nothing on Audible matched confidently, so there is no proposal. Use Edit to search by hand.' },
+  { id: 'title_differs', label: 'Title differs',
+    help: "Correctly filed, but the folder title differs from Audible's. Never bulk-selected." },
+  { id: 'number_style', label: 'Number style',
+    help: 'Right position, different formatting — 1 versus 01, or [01] versus 01 -.' },
+  { id: 'pending', label: 'Still looking up',
+    help: 'Metadata lookup has not reached these yet.' },
 ]
 
 const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly', 'deep_nesting'])
@@ -260,23 +276,12 @@ export default function LibraryView({
 
       {error && <p className="error-msg library-error">{error}</p>}
 
-      <div className="filter-bar">
-        {/* Zero-count tabs are disabled rather than hidden: hiding them meant
-            that fixing the last item on a filter made its tab disappear while
-            it was still active, stranding the user on an empty list. */}
-        {FILTERS.filter(f => counts[f.id] > 0 || f.id === activeFilter || f.id === 'all').map(f => (
-          <button
-            key={f.id}
-            className={`filter-tab ${activeFilter === f.id ? 'active' : ''}`}
-            onClick={() => setActiveFilter(f.id)}
-            disabled={counts[f.id] === 0 && activeFilter !== f.id}
-            aria-pressed={activeFilter === f.id}
-          >
-            {f.label}
-            <span className="filter-count">{counts[f.id]}</span>
-          </button>
-        ))}
-      </div>
+      <FilterBar
+        filters={FILTERS.filter(f => counts[f.id] > 0 || f.id === activeFilter || f.id === 'all')}
+        counts={counts}
+        active={activeFilter}
+        onChange={setActiveFilter}
+      />
 
       <div className="book-list" ref={containerRef}>
         {filtered.length === 0 && (
