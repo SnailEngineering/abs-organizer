@@ -12,7 +12,15 @@ const SCHEMA_VERSION = 1
 const MAX_AGE_DAYS = 90
 const MAX_AGE_MS = MAX_AGE_DAYS * 24 * 60 * 60 * 1000
 
+// How many new entries may accumulate before the cache is written out.
+// Persisting only at the end of a scan meant a crash or a quit at minute 15
+// of a 16-minute first run lost every lookup it had paid for. Small enough
+// that a loss costs seconds; large enough that a 1,000-book scan writes the
+// file a few dozen times rather than a thousand.
+const AUTOSAVE_EVERY = 25
+
 let cache = null
+let unsaved = 0
 
 function file() {
   return path.join(app.getPath('userData'), 'metadata-cache.json')
@@ -36,6 +44,24 @@ function load() {
 function save() {
   if (!cache) return
   writeFileAtomic(file(), JSON.stringify(cache))
+  unsaved = 0
+}
+
+// Called after every write. Persisting is the cache's own responsibility, so
+// a caller cannot lose a scan's worth of lookups by forgetting to flush.
+function autosave() {
+  unsaved++
+  if (unsaved < AUTOSAVE_EVERY) return
+  try {
+    save()
+  } catch {
+    // A cache that cannot be written is a performance problem, not a
+    // correctness one — the scan continues and the next attempt may succeed.
+  }
+}
+
+function pendingWrites() {
+  return unsaved
 }
 
 function fresh(entry) {
@@ -52,6 +78,7 @@ function getByAsin(asin) {
 function setByAsin(asin, entry) {
   if (!asin) return
   load().byAsin[asin] = { ...entry, fetchedAt: new Date().toISOString() }
+  autosave()
 }
 
 function searchKey(title, author) {
@@ -65,6 +92,7 @@ function getBySearch(title, author) {
 
 function setBySearch(title, author, entry) {
   load().bySearch[searchKey(title, author)] = { ...entry, fetchedAt: new Date().toISOString() }
+  autosave()
 }
 
 function stats() {
@@ -81,7 +109,11 @@ function stats() {
 
 function clear() {
   cache = { version: SCHEMA_VERSION, byAsin: {}, bySearch: {} }
+  unsaved = 0
   save()
 }
 
-module.exports = { load, save, getByAsin, setByAsin, getBySearch, setBySearch, stats, clear }
+module.exports = {
+  load, save, getByAsin, setByAsin, getBySearch, setBySearch, stats, clear,
+  pendingWrites, AUTOSAVE_EVERY,
+}

@@ -1,6 +1,7 @@
 const { app, BrowserWindow, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
+const metadataCache = require('./metadata-cache')
 
 const isDev = !app.isPackaged
 const DEV_ORIGIN = 'http://localhost:5173'
@@ -97,6 +98,12 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// Anything the cache has not written yet is worth a final flush on the way
+// out — quitting mid-scan should not throw away lookups already paid for.
+app.on('before-quit', () => {
+  try { metadataCache.save() } catch { /* nothing more we can do while exiting */ }
 })
 
 app.on('window-all-closed', () => {
