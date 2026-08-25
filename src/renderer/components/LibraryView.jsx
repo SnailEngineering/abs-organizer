@@ -20,7 +20,7 @@ const FILTERS = [
   { id: 'pending',      label: 'Still looking up' },
 ]
 
-const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly'])
+const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly', 'deep_nesting'])
 
 // A fix is "safe" when the book was identified by an exact Audible ID
 // round-trip or a near-certain title match. These are the ones worth offering

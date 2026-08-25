@@ -11,17 +11,28 @@ function computeIssues(folder, metadata, diff = null) {
   if (classification === 'ep_export') {
     issues.push({ code: 'ep_export', label: 'Old Audible export (_ep#)', severity: 'error' })
   }
-  if (classification === 'flat_books') {
-    issues.push({ code: 'flat_books', label: 'No author subfolder', severity: 'error' })
-  }
   if (classification === 'needs_number') {
     issues.push({ code: 'needs_number', label: 'Missing series number', severity: 'warning' })
   }
   if (classification === 'duplicate') {
     issues.push({ code: 'duplicate', label: 'Duplicate entry', severity: 'error' })
   }
+  if (classification === 'deep_nesting') {
+    issues.push({ code: 'deep_nesting', label: 'Nested too deep', severity: 'warning' })
+  }
+  // Reserved for names whose word boundaries are gone, which is the only case
+  // a person actually has to read and judge for themselves. It used to be
+  // attached to every book in an author folder without an Audible ID in its
+  // name — the overwhelming majority of any normal library — which drowned
+  // the handful of folders that genuinely cannot be parsed.
   if (classification === 'anomaly') {
-    issues.push({ code: 'anomaly', label: 'Unrecognized format', severity: 'warning' })
+    issues.push({ code: 'anomaly', label: "Can't read this folder name", severity: 'warning' })
+  }
+
+  // Location is independent of the name: an old export sitting at the library
+  // root has both problems, and neither label should hide the other.
+  if (folder.notInAuthorFolder) {
+    issues.push({ code: 'flat_books', label: 'No author folder', severity: 'error' })
   }
 
   if (metadata) {
