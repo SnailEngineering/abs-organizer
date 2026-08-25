@@ -1,7 +1,7 @@
 {
   "name": "abs-organizer",
   "version": "0.1.0",
-  "description": "AudioBookshelf library reorganizer",
+  "description": "Scan an AudioBookshelf library and reorganize its folder structure",
   "main": "src/main/index.js",
   "scripts": {
     "start": "concurrently -k -n renderer,electron -c cyan,yellow \"npm run dev:renderer\" \"npm run dev:electron\"",
@@ -9,7 +9,9 @@
     "dev:electron": "wait-on http://localhost:5173 && electron .",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "dist": "npm run build && electron-builder",
+    "dist:dir": "npm run build && electron-builder --dir"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -19,7 +21,62 @@
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
     "electron": "^33.4.0",
+    "electron-builder": "^26.15.3",
     "vite": "^6.3.5",
     "wait-on": "^8.0.1"
+  },
+  "author": "Snail",
+  "license": "MIT",
+  "homepage": "https://github.com/SnailEngineering/abs-organizer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SnailEngineering/abs-organizer.git"
+  },
+  "build": {
+    "appId": "com.snailengineering.abs-organizer",
+    "productName": "ABS Organizer",
+    "copyright": "Copyright © 2026 Snail",
+    "files": [
+      "src/**/*",
+      "dist/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "category": "Utility",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
   }
 }
