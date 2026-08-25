@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { app } = require('electron')
+const { writeFileAtomic } = require('./atomic')
 
 const SESSION_VERSION = 2
 
@@ -19,9 +20,7 @@ function readSession() {
 }
 
 function writeSession(data) {
-  const p = storePath()
-  fs.mkdirSync(path.dirname(p), { recursive: true })
-  fs.writeFileSync(p, JSON.stringify({ version: SESSION_VERSION, ...data }, null, 2))
+  writeFileAtomic(storePath(), JSON.stringify({ version: SESSION_VERSION, ...data }))
 }
 
 function updateApproved(approvedPaths) {

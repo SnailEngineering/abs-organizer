@@ -1,6 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { app } = require('electron')
+const { writeFileAtomic } = require('./atomic')
 
 // Persistent on-disk cache for Audnexus lookups. Survives session clears
 // and library path changes, so a rescan never re-fetches a known book.
@@ -34,8 +35,7 @@ function load() {
 
 function save() {
   if (!cache) return
-  fs.mkdirSync(path.dirname(file()), { recursive: true })
-  fs.writeFileSync(file(), JSON.stringify(cache, null, 2))
+  writeFileAtomic(file(), JSON.stringify(cache))
 }
 
 function fresh(entry) {
