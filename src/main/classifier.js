@@ -1,4 +1,4 @@
-const SERIES_NUMBER_RE = /^\d+(\.\d+)?\s*-\s/
+const { hasSeriesNumber } = require('./structure')
 
 // A trailing " (1)" is what a filesystem or a sync tool adds when it collides
 // with an existing name. Anchoring `_ep#` strictly to the end of the string
@@ -43,7 +43,7 @@ function classify(folder) {
   if (isNotInAuthorFolder(folder)) return 'flat_books'
 
   if (depth === 2) {
-    return SERIES_NUMBER_RE.test(folderName) ? 'clean' : 'needs_number'
+    return hasSeriesNumber(folderName) ? 'clean' : 'needs_number'
   }
 
   // author/book. A missing Audible ID used to make this an `anomaly` — the

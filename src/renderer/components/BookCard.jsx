@@ -13,7 +13,7 @@ function describeDiff(diff) {
   if (diff.series) out.push('series folder')
   if (diff.number) out.push('series number')
   if (diff.asin) out.push('Audible ID')
-  if (diff.padding) out.push('number padding')
+  if (diff.padding) out.push('number style')
   if (diff.title) out.push('title')
   return out
 }

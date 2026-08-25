@@ -2,24 +2,26 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 
-const { parseBookFolder, diffLocation, describeDiff, sameNumber } = require('../src/main/structure')
+const { parseBookFolder, diffLocation, describeDiff, sameNumber, hasSeriesNumber } = require('../src/main/structure')
 
 const rel = (...p) => p.join(path.sep)
 
 test('parseBookFolder: splits number, title and ASIN', () => {
   assert.deepEqual(parseBookFolder('01 - The Way of Kings [B003P2WO5E]'), {
-    number: '01', title: 'The Way of Kings', asin: 'B003P2WO5E',
+    number: '01', title: 'The Way of Kings', asin: 'B003P2WO5E', bracketPrefixed: false,
   })
 })
 
 test('parseBookFolder: standalone with ASIN', () => {
   assert.deepEqual(parseBookFolder('Warbreaker [B003EZYDBO]'), {
-    number: null, title: 'Warbreaker', asin: 'B003EZYDBO',
+    number: null, title: 'Warbreaker', asin: 'B003EZYDBO', bracketPrefixed: false,
   })
 })
 
 test('parseBookFolder: bare title', () => {
-  assert.deepEqual(parseBookFolder('Bloodline'), { number: null, title: 'Bloodline', asin: null })
+  assert.deepEqual(parseBookFolder('Bloodline'), {
+    number: null, title: 'Bloodline', asin: null, bracketPrefixed: false,
+  })
 })
 
 test('parseBookFolder: decimal position', () => {
@@ -94,4 +96,40 @@ test('diffLocation: a book that belongs one level deeper is structural', () => {
   assert.equal(d.series, true)
   assert.equal(d.current.series, null)
   assert.equal(d.proposed.series, 'Night Angel')
+})
+
+test('parseBookFolder: reads a bracketed series position', () => {
+  // A real convention in the wild: "[01] The Original Adventures of Hank the
+  // Cowdog". Previously the whole prefix stayed in the title and the book
+  // read as having no position at all.
+  assert.deepEqual(parseBookFolder('[01] The Original Adventures of Hank the Cowdog'), {
+    number: '01',
+    title: 'The Original Adventures of Hank the Cowdog',
+    asin: null,
+    bracketPrefixed: true,
+  })
+})
+
+test('parseBookFolder: leaves a letter-prefixed bracket alone', () => {
+  const parsed = parseBookFolder('[A1] The Homeless Pooch')
+  assert.equal(parsed.number, null)
+  assert.equal(parsed.title, '[A1] The Homeless Pooch')
+})
+
+test('hasSeriesNumber: accepts both the target style and the bracketed one', () => {
+  assert.ok(hasSeriesNumber('01 - Unsouled'))
+  assert.ok(hasSeriesNumber('[01] Hank the Cowdog'))
+  assert.ok(!hasSeriesNumber('Bloodline'))
+  assert.ok(!hasSeriesNumber('[A1] The Homeless Pooch'))
+})
+
+test('diffLocation: restyling a bracketed number is a style change, not a retitle', () => {
+  const d = diffLocation(
+    rel('John R. Erickson', 'Hank the Cowdog', '[01] The Original Adventures'),
+    rel('John R. Erickson', 'Hank the Cowdog', '01 - The Original Adventures')
+  )
+  assert.equal(d.number, false, 'the position itself is unchanged')
+  assert.equal(d.title, false, 'the title is unchanged once the prefix is read')
+  assert.equal(d.padding, true, 'but the numbering style differs')
+  assert.equal(d.structural, false)
 })
