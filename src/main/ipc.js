@@ -54,7 +54,7 @@ function registerHandlers(win) {
     }
 
     win.webContents.send('scan:progress', { phase: 'scanning', message: 'Walking library…', progress: 0.05 })
-    const folders = await scanner.scan(libraryPath)
+    const { books: folders, skipped } = await scanner.scan(libraryPath)
 
     win.webContents.send('scan:progress', {
       phase: 'classifying',
@@ -144,10 +144,11 @@ function registerHandlers(win) {
       scannedAt: new Date().toISOString(),
       total: books.length,
       books,
+      skipped,
       approvedPaths: [],
     })
 
-    return { total: books.length, books, apiCalls }
+    return { total: books.length, books, skipped, apiCalls }
   })
 
   ipcMain.handle('library:cancel', () => audnexus.cancel())

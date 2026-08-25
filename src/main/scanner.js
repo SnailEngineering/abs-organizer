@@ -4,48 +4,132 @@ const path = require('path')
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.aac', '.ogg', '.flac', '.wav', '.opus'])
 const ASIN_RE = /\[([B][A-Z0-9]{9})\]/
 
+// How deep below the library root to look for book folders.
+const MAX_DEPTH = 5
+
+// Folder names used for the parts of a single audiobook. A book split across
+// discs must be recognised as one book: moving `CD1` and `CD2` to separate
+// destinations tears the book in half, and repairing that by hand means
+// touching files inside a book folder, which is the one thing this tool
+// promises never to do.
+const DISC_PART_RE = new RegExp(
+  '^(?:' +
+    '(?:cd|disc|disk|dvd|part|pt|vol|volume|book|side|tape|session|chapter|ch)' +
+    '[\\s._#-]*\\d{1,3}[a-z]?' +
+    '(?:\\s*(?:of|/)\\s*\\d{1,3})?' +
+  '|' +
+    '\\d{1,3}' +           // a bare "1" / "02" subfolder
+  ')$',
+  'i'
+)
+
 function extractAsin(name) {
   const match = name.match(ASIN_RE)
   return match ? match[1] : null
 }
 
-async function scan(libraryPath) {
-  const results = []
-  walkDir(libraryPath, libraryPath, results, 0)
-  return results
+function isDiscPartName(name) {
+  return DISC_PART_RE.test(name.trim())
 }
 
-function walkDir(rootPath, dirPath, results, depth) {
-  let entries
+function readDir(dirPath) {
   try {
-    entries = fs.readdirSync(dirPath, { withFileTypes: true })
+    return fs.readdirSync(dirPath, { withFileTypes: true })
   } catch {
+    return null
+  }
+}
+
+function hasAudioFile(entries) {
+  return entries.some(e => e.isFile() && AUDIO_EXTENSIONS.has(path.extname(e.name).toLowerCase()))
+}
+
+// True when every subdirectory looks like a part of one audiobook and at
+// least one of them actually holds audio. Requiring audio keeps a genuine
+// series folder that happens to use numeric names from being swallowed.
+function isDiscSet(dirPath, subdirs) {
+  if (subdirs.length === 0) return false
+  if (!subdirs.every(d => isDiscPartName(d.name))) return false
+  return subdirs.some(d => {
+    const entries = readDir(path.join(dirPath, d.name))
+    return entries !== null && hasAudioFile(entries)
+  })
+}
+
+function makeBook(rootPath, dirPath, extra = {}) {
+  const relativePath = path.relative(rootPath, dirPath)
+  const segments = relativePath.split(path.sep)
+  return {
+    path: dirPath,
+    relativePath,
+    depth: segments.length - 1,
+    segments,
+    folderName: path.basename(dirPath),
+    asin: extractAsin(path.basename(dirPath)),
+    ...extra,
+  }
+}
+
+// Walks the library and returns { books, skipped }. `skipped` records folders
+// deliberately not treated as books so the UI can say what was left out
+// rather than silently dropping it.
+async function scan(libraryPath) {
+  const books = []
+  const skipped = []
+  walkDir(libraryPath, libraryPath, books, skipped, 0)
+  return { books, skipped }
+}
+
+function walkDir(rootPath, dirPath, books, skipped, depth) {
+  const entries = readDir(dirPath)
+  if (entries === null) {
+    if (depth > 0) {
+      skipped.push({ path: dirPath, relativePath: path.relative(rootPath, dirPath), reason: 'unreadable' })
+    }
     return
   }
 
   const subdirs = entries.filter(e => e.isDirectory() && !e.name.startsWith('.'))
-  const files = entries.filter(e => e.isFile())
-  const hasAudio = files.some(f => AUDIO_EXTENSIONS.has(path.extname(f.name).toLowerCase()))
 
-  if (depth > 0 && (hasAudio || subdirs.length === 0)) {
-    const relativePath = path.relative(rootPath, dirPath)
-    const segments = relativePath.split(path.sep)
-    results.push({
+  if (depth > 0) {
+    // Audio sitting directly in this folder makes it the book, whatever else
+    // it contains.
+    if (hasAudioFile(entries)) {
+      books.push(makeBook(rootPath, dirPath))
+      return
+    }
+
+    // No audio here, but the children are the discs of one book.
+    if (isDiscSet(dirPath, subdirs)) {
+      books.push(makeBook(rootPath, dirPath, { multiDisc: true, discCount: subdirs.length }))
+      return
+    }
+
+    // Nothing below and no audio: an empty folder, or one holding only
+    // artwork or stray metadata. Previously these were counted as books,
+    // which meant lookups and proposals for things that are not books.
+    if (subdirs.length === 0) {
+      skipped.push({
+        path: dirPath,
+        relativePath: path.relative(rootPath, dirPath),
+        reason: 'no audio files',
+      })
+      return
+    }
+  }
+
+  if (depth >= MAX_DEPTH) {
+    skipped.push({
       path: dirPath,
-      relativePath,
-      depth: segments.length - 1,
-      segments,
-      folderName: path.basename(dirPath),
-      asin: extractAsin(path.basename(dirPath)),
+      relativePath: path.relative(rootPath, dirPath),
+      reason: `nested deeper than ${MAX_DEPTH} levels`,
     })
     return
   }
 
-  if (depth < 4) {
-    for (const subdir of subdirs) {
-      walkDir(rootPath, path.join(dirPath, subdir.name), results, depth + 1)
-    }
+  for (const subdir of subdirs) {
+    walkDir(rootPath, path.join(dirPath, subdir.name), books, skipped, depth + 1)
   }
 }
 
-module.exports = { scan, extractAsin }
+module.exports = { scan, extractAsin, isDiscPartName, MAX_DEPTH }
