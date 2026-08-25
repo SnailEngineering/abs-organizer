@@ -97,9 +97,11 @@ function registerHandlers(win) {
       let book
       if (metadata) {
         const proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
-        const diff = diffLocation(item.relativePath, path.relative(libraryPath, proposal.proposedPath))
+        const proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
+        const diff = diffLocation(item.relativePath, proposedRelativePath)
         book = {
           ...proposal,
+          proposedRelativePath,
           diff,
           // `changed` means "a fix is on offer". Cosmetic drift — a subtitle
           // the folder omits, or 1 vs 01 padding — is recorded but is not a
@@ -186,8 +188,9 @@ function registerHandlers(win) {
     }
 
     const rebuilt = audnexus.buildProposal(book, merged, session.libraryPath)
-    const diff = diffLocation(book.relativePath, path.relative(session.libraryPath, rebuilt.proposedPath))
-    return { book, merged, rebuilt, diff }
+    const proposedRelativePath = path.relative(session.libraryPath, rebuilt.proposedPath)
+    const diff = diffLocation(book.relativePath, proposedRelativePath)
+    return { book, merged, rebuilt, diff, proposedRelativePath }
   }
 
   // Preview only — deliberately does not touch the session. The drawer used
@@ -210,7 +213,7 @@ function registerHandlers(win) {
     const session = store.readSession()
     const result = computeOverride(session, bookPath, overrides)
     if (!result) return null
-    const { merged, rebuilt, diff } = result
+    const { merged, rebuilt, diff, proposedRelativePath } = result
 
     // A hand-edited match is an explicit instruction, so any difference it
     // produces counts as a fix — including a title-only rename the automatic
@@ -221,6 +224,7 @@ function registerHandlers(win) {
             ...b,
             metadata: merged,
             proposedPath: rebuilt.proposedPath,
+            proposedRelativePath,
             diff,
             changed: diff.changed,
             cosmetic: false,
@@ -283,7 +287,10 @@ function registerHandlers(win) {
           asin: extractAsin(newName),
           issues: [],
           changed: false,
+          cosmetic: false,
+          diff: null,
           proposedPath: null,
+          proposedRelativePath: null,
         }
       })
       store.writeSession({ ...session, books: updatedBooks, approvedPaths: [] })

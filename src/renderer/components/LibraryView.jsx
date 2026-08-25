@@ -1,24 +1,27 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import BookCard from './BookCard'
 import EditDrawer from './EditDrawer'
 
 const FILTERS = [
+  { id: 'issues',       label: 'Needs attention' },
   { id: 'all',          label: 'All' },
-  { id: 'issues',       label: 'Has issues' },
   { id: 'missing_asin', label: 'Missing ASIN' },
   { id: 'wrong_author', label: 'Wrong author' },
   { id: 'multi_author', label: 'Multi-author path' },
   { id: 'needs_number', label: 'Missing series #' },
+  { id: 'wrong_number', label: 'Wrong series #' },
+  { id: 'root_level_series_book', label: 'Belongs in series' },
   { id: 'bad_structure',label: 'Bad structure' },
   { id: 'duplicate',    label: 'Duplicate' },
+  { id: 'no_match',     label: 'No match found' },
+  { id: 'cosmetic',     label: 'Cosmetic only' },
 ]
 
 const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly'])
 
 // A fix is "safe" when the book was identified by an exact Audible ID
-// round-trip or a near-certain title match. These are the ones worth
-// offering as a one-click bulk selection; anything less certain should be
-// looked at individually.
+// round-trip or a near-certain title match. These are the ones worth offering
+// as a one-click bulk selection; anything less certain deserves a look.
 const SAFE_CONFIDENCE = 0.9
 
 function isSafeFix(book) {
@@ -28,32 +31,76 @@ function isSafeFix(book) {
 function matchFilter(book, id) {
   if (id === 'all') return true
   if (id === 'issues') return book.issues?.length > 0
+  if (id === 'cosmetic') return !!book.cosmetic
+  if (id === 'no_match') return !book.metadata
   if (id === 'bad_structure') return book.issues?.some(i => BAD_STRUCTURE.has(i.code))
   return book.issues?.some(i => i.code === id)
 }
 
-export default function LibraryView({ books, approved, onApproveChange, onExecute, onRescan, onBack, onBookUpdated, scanning }) {
-  const [activeFilter, setActiveFilter] = useState('all')
+function searchText(book) {
+  const m = book.metadata
+  return [
+    book.relativePath,
+    book.folderName,
+    m?.title,
+    m?.seriesName,
+    ...(m?.authors ?? []),
+  ].filter(Boolean).join(' ').toLowerCase()
+}
+
+export default function LibraryView({
+  books, approved, onApproveChange, onExecute, onRescan, onBack,
+  onBookUpdated, scanning, skipped, error,
+}) {
+  // Open on what needs attention. Landing on "All" buries the handful of
+  // problems among thousands of correctly-filed books.
+  const [activeFilter, setActiveFilter] = useState(
+    () => (books.some(b => b.issues?.length > 0) ? 'issues' : 'all')
+  )
+  const [query, setQuery] = useState('')
   const [editingPath, setEditingPath] = useState(null)
+  const searchRef = useRef(null)
   const editingBook = books.find(b => b.path === editingPath) ?? null
 
   const counts = useMemo(() => {
-    const c = { all: books.length, issues: 0, missing_asin: 0, wrong_author: 0, multi_author: 0, needs_number: 0, bad_structure: 0, duplicate: 0 }
+    const c = Object.fromEntries(FILTERS.map(f => [f.id, 0]))
+    c.all = books.length
     for (const b of books) {
       if (b.issues?.length > 0) c.issues++
+      if (b.cosmetic) c.cosmetic++
+      if (!b.metadata) c.no_match++
+      let countedBadStructure = false
       for (const issue of (b.issues ?? [])) {
-        if (BAD_STRUCTURE.has(issue.code)) c.bad_structure++
-        else if (c[issue.code] !== undefined) c[issue.code]++
+        if (BAD_STRUCTURE.has(issue.code)) {
+          if (!countedBadStructure) { c.bad_structure++; countedBadStructure = true }
+        } else if (c[issue.code] !== undefined) {
+          c[issue.code]++
+        }
       }
     }
     return c
   }, [books])
 
-  const filtered = useMemo(() => books.filter(b => matchFilter(b, activeFilter)), [books, activeFilter])
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const byFilter = books.filter(b => matchFilter(b, activeFilter))
+    if (!q) return byFilter
+    return byFilter.filter(b => searchText(b).includes(q))
+  }, [books, activeFilter, query])
 
   const visibleFixable = filtered.filter(b => b.changed && !!b.proposedPath)
   const visibleSafe = filtered.filter(isSafeFix)
   const unselectedSafe = visibleSafe.filter(b => !approved.has(b.path))
+
+  useEffect(() => {
+    function onKey(e) {
+      const typing = /^(INPUT|TEXTAREA)$/.test(e.target.tagName)
+      if (e.key === '/' && !typing) { e.preventDefault(); searchRef.current?.focus() }
+      if (e.key === 'Escape' && typing) e.target.blur()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   function toggle(bookPath) {
     const next = new Set(approved)
@@ -85,16 +132,26 @@ export default function LibraryView({ books, approved, onApproveChange, onExecut
     <div className="library-view">
       <div className="library-header">
         <div className="library-title-row">
-          <button className="back-btn" onClick={onBack} title="Back to library config">←</button>
+          <button className="back-btn" onClick={onBack} title="Back to library config" aria-label="Back">←</button>
           <div>
             <div className="library-stats">{books.length.toLocaleString()} books</div>
             <div className="library-sub-stats">
-              {issueCount > 0 ? `${issueCount} with issues · ` : 'No issues found · '}
+              {issueCount > 0 ? `${issueCount} need attention · ` : 'Nothing needs attention · '}
               {approved.size} selected
+              {skipped?.length > 0 && ` · ${skipped.length} folder${skipped.length !== 1 ? 's' : ''} skipped`}
             </div>
           </div>
         </div>
         <div className="library-actions">
+          <input
+            ref={searchRef}
+            className="library-search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Search title, author, path…  (/)"
+            spellCheck={false}
+            aria-label="Search books"
+          />
           <button onClick={onRescan} disabled={scanning}>{scanning ? 'Scanning…' : 'Re-scan'}</button>
           <button onClick={selectSafe} disabled={unselectedSafe.length === 0}>
             Select safe fixes{unselectedSafe.length > 0 ? ` (${unselectedSafe.length})` : ''}
@@ -107,12 +164,19 @@ export default function LibraryView({ books, approved, onApproveChange, onExecut
         </div>
       </div>
 
+      {error && <p className="error-msg library-error">{error}</p>}
+
       <div className="filter-bar">
-        {FILTERS.filter(f => f.id === 'all' || counts[f.id] > 0).map(f => (
+        {/* Zero-count tabs are disabled rather than hidden: hiding them meant
+            that fixing the last item on a filter made its tab disappear while
+            it was still active, stranding the user on an empty list. */}
+        {FILTERS.filter(f => counts[f.id] > 0 || f.id === activeFilter || f.id === 'all').map(f => (
           <button
             key={f.id}
             className={`filter-tab ${activeFilter === f.id ? 'active' : ''}`}
             onClick={() => setActiveFilter(f.id)}
+            disabled={counts[f.id] === 0 && activeFilter !== f.id}
+            aria-pressed={activeFilter === f.id}
           >
             {f.label}
             <span className="filter-count">{counts[f.id]}</span>
@@ -122,7 +186,11 @@ export default function LibraryView({ books, approved, onApproveChange, onExecut
 
       <div className="book-list">
         {filtered.length === 0 && (
-          <p className="list-empty">No books match this filter.</p>
+          <p className="list-empty">
+            {query
+              ? <>Nothing matches “{query}”. <button className="link-btn" onClick={() => setQuery('')}>Clear search</button></>
+              : <>Nothing in this filter. <button className="link-btn" onClick={() => setActiveFilter('all')}>Show all books</button></>}
+          </p>
         )}
         {filtered.map(book => (
           <BookCard

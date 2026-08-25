@@ -14,6 +14,7 @@ export default function App() {
   const [metadataProgress, setMetadataProgress] = useState(null)
   const [executeProgress, setExecuteProgress] = useState(null)
   const [books, setBooks] = useState([])
+  const [skipped, setSkipped] = useState([])
   const [approved, setApproved] = useState(new Set())
   const [results, setResults] = useState([])
   const [lastBatchId, setLastBatchId] = useState(null)
@@ -48,6 +49,7 @@ export default function App() {
   function handleResume(session) {
     setLibraryPath(session.libraryPath)
     setBooks(session.books ?? [])
+    setSkipped(session.skipped ?? [])
     // Nothing is selected on the user's behalf. Bulk selection is available
     // as an explicit action in the library view; see `Select safe fixes`.
     setApproved(new Set(session.approvedPaths ?? []))
@@ -68,8 +70,9 @@ export default function App() {
     setView('scanning')
     try {
       window.electron.saveSettings({ libraryPath: libPath })
-      const { books: fetched } = await window.electron.scanLibrary(libPath)
+      const { books: fetched, skipped: skippedFolders } = await window.electron.scanLibrary(libPath)
       setBooks(fetched)
+      setSkipped(skippedFolders ?? [])
       // Re-apply previously saved selections, but never select on the user's
       // behalf: moving folders is the user's decision to make explicitly.
       const session = await window.electron.getSession()
@@ -97,6 +100,7 @@ export default function App() {
   async function handleExecute() {
     const toMove = books.filter(b => approved.has(b.path))
     setExecuteProgress(null)
+    setError(null)
     setView('executing')
     try {
       const res = await window.electron.executeProposals(toMove)
@@ -163,6 +167,8 @@ export default function App() {
             setBooks(prev => prev.map(b => b.path === updated.path ? { ...b, ...updated } : b))
           }}
           scanning={scanning}
+          skipped={skipped}
+          error={error}
         />
       )}
       {view === 'executing' && (

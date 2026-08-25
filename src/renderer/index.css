@@ -492,3 +492,40 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .field-error-msg { color: var(--danger); font-size: 0.68rem; margin-top: 0.15rem; }
 .search-result-title { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
 .search-result-score { font-size: 0.7rem; color: var(--text-muted); font-weight: 400; flex-shrink: 0; }
+
+/* --- Path diff --- */
+.path-diff { display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.15rem; }
+.path-row-line { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; }
+.path-marker {
+  font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted); flex-shrink: 0; width: 1.9rem; text-align: right;
+}
+.path-marker.to { color: var(--primary); }
+.path-segments {
+  font-family: 'SF Mono', 'Fira Code', ui-monospace, monospace;
+  font-size: 0.72rem; min-width: 0;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0;
+}
+.path-seg { color: var(--text-muted); word-break: break-word; }
+.path-seg.changed {
+  border-radius: 3px; padding: 0 0.2rem; margin: 0 -0.05rem;
+  color: var(--text); font-weight: 500;
+}
+.path-seg.changed.from { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+.path-seg.changed.to   { background: color-mix(in srgb, var(--success) 20%, transparent); }
+.path-sep { color: var(--border); padding: 0 0.25rem; }
+.path-seg-empty { color: var(--text-muted); font-style: italic; }
+.path-summary { font-size: 0.68rem; color: var(--text-muted); margin-top: 0.15rem; padding-left: 2.4rem; }
+
+/* --- Library search --- */
+.library-search {
+  padding: 0.4rem 0.7rem; min-width: 190px;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text); font-size: 0.8rem; outline: none;
+}
+.library-search:focus { border-color: var(--primary); }
+.library-search::placeholder { color: var(--text-muted); }
+.library-error { padding: 0.5rem 1.25rem; background: color-mix(in srgb, var(--danger) 12%, transparent); }
+
+.filter-tab:disabled { opacity: 0.35; cursor: default; }
+.filter-tab:disabled:hover { border-color: var(--border); color: var(--text-muted); }
