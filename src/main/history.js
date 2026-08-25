@@ -1,6 +1,6 @@
 const fs = require('fs')
 const path = require('path')
-const { readLog, moveLogPath } = require('./executor')
+const { readLog, appendEvents } = require('./executor')
 const { isInsideRoot } = require('./paths')
 
 // List past batches summarised from moves.log. Each batch reports the
@@ -12,13 +12,14 @@ function listBatches(libraryPath) {
   const byBatch = new Map()
   for (const e of entries) {
     if (!e.batchId) continue
+    const started = e.plannedAt ?? e.timestamp
     const b = byBatch.get(e.batchId) ?? {
       batchId: e.batchId,
-      firstTimestamp: e.timestamp,
+      firstTimestamp: started,
       counts: { moved: 0, failed: 0, skipped: 0, planned: 0, undone: 0 },
       entries: [],
     }
-    if (e.timestamp && e.timestamp < b.firstTimestamp) b.firstTimestamp = e.timestamp
+    if (started && started < b.firstTimestamp) b.firstTimestamp = started
     b.counts[e.status] = (b.counts[e.status] ?? 0) + 1
     b.entries.push(e)
     byBatch.set(e.batchId, b)
@@ -47,18 +48,31 @@ function planUndo(libraryPath, batchId) {
 }
 
 function appendUndoneEntries(libraryPath, results) {
-  const all = readLog(libraryPath)
-  const ts = new Date().toISOString()
-  const appended = results.map(r => ({
-    batchId: `undo-${r.entry.batchId}`,
-    from: r.undoFrom ?? r.entry.to,
-    to: r.undoTo ?? r.entry.from,
-    status: r.ok ? 'undone' : 'failed',
-    timestamp: ts,
-    reason: r.ok ? undefined : r.reason,
-    reverses: r.entry.batchId,
-  }))
-  fs.writeFileSync(moveLogPath(libraryPath), JSON.stringify([...all, ...appended], null, 2))
+  const timestamp = new Date().toISOString()
+  const events = []
+  for (const r of results) {
+    // Settle the original move so it stops counting as reversible, then
+    // record the reversal itself under its own batch.
+    if (r.ok) {
+      events.push({
+        event: 'undone',
+        batchId: r.entry.batchId,
+        from: r.entry.from,
+        to: r.entry.to,
+        timestamp,
+      })
+    }
+    events.push({
+      event: r.ok ? 'undone' : 'failed',
+      batchId: `undo-${r.entry.batchId}`,
+      from: r.undoFrom ?? r.entry.to,
+      to: r.undoTo ?? r.entry.from,
+      timestamp,
+      reason: r.ok ? undefined : r.reason,
+      reverses: r.entry.batchId,
+    })
+  }
+  appendEvents(libraryPath, events)
 }
 
 function executeUndo(libraryPath, batchId) {
