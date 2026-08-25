@@ -1,4 +1,5 @@
 const { getJson, rateLimiter } = require('./http')
+const { cleanAuthorNames } = require('./names')
 
 // Audnexus is an ASIN-keyed enrichment API with no search route
 // (GET /books?title=… returns 404 "Route not found"). Title search therefore
@@ -48,7 +49,7 @@ function normalizeProduct(p) {
     asin: p.asin ?? null,
     title: p.title ?? 'Unknown Title',
     subtitle: p.subtitle ?? null,
-    authors: (p.authors ?? []).map(a => a.name).filter(Boolean),
+    authors: cleanAuthorNames((p.authors ?? []).map(a => a.name)),
     narrators: (p.narrators ?? []).map(n => n.name).filter(Boolean),
     seriesName: series?.title ?? null,
     seriesPosition: sequence ? String(sequence) : null,

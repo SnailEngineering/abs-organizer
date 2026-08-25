@@ -3,6 +3,7 @@ const { sanitizeSegment } = require('./paths')
 const { getJson, rateLimiter } = require('./http')
 const audible = require('./audible')
 const { rankCandidates } = require('./match')
+const { cleanAuthorNames } = require('./names')
 
 const BASE_URL = 'https://api.audnex.us'
 
@@ -44,7 +45,7 @@ function normalize(book) {
     asin: book.asin ?? null,
     title: book.title ?? 'Unknown Title',
     subtitle: book.subtitle ?? null,
-    authors: (book.authors ?? []).map(a => a.name).filter(Boolean),
+    authors: cleanAuthorNames((book.authors ?? []).map(a => a.name)),
     narrators: (book.narrators ?? []).map(n => n.name).filter(Boolean),
     seriesName: book.seriesPrimary?.name ?? null,
     seriesPosition: book.seriesPrimary?.position != null ? String(book.seriesPrimary.position) : null,
