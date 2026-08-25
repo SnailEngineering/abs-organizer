@@ -142,23 +142,31 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
   return { metadata: null, error: null, fromCache: false, matchScore: score }
 }
 
+// Format a series position for the folder prefix. Returns null for anything
+// that is not a number, so a bad value falls back to an unnumbered folder
+// rather than producing one literally named "NaN - Title".
+function formatPosition(seriesPosition) {
+  if (seriesPosition == null || seriesPosition === '') return null
+  const pos = parseFloat(seriesPosition)
+  if (!Number.isFinite(pos) || pos < 0) return null
+  return Number.isInteger(pos) ? String(pos).padStart(2, '0') : String(pos)
+}
+
 function buildProposal(folder, metadata, libraryRoot, options = {}) {
   const { asin, title, authors, seriesName, seriesPosition } = metadata
   const author = sanitizeSegment(authors[0] ?? 'Unknown Author') || 'Unknown Author'
   const cleanBookTitle = sanitizeSegment(title) || 'Unknown Title'
   const cleanSeries = seriesName ? sanitizeSegment(seriesName) : null
   const asinSuffix = asin ? ` [${asin}]` : ''
+  const numStr = formatPosition(seriesPosition)
 
-  let bookFolder
-  if (seriesPosition != null) {
-    const pos = parseFloat(seriesPosition)
-    const numStr = Number.isInteger(pos)
-      ? String(pos).padStart(2, '0')
-      : String(pos)
-    bookFolder = `${numStr} - ${cleanBookTitle}${asinSuffix}`
-  } else {
-    bookFolder = `${cleanBookTitle}${asinSuffix}`
-  }
+  // The assembled name is sanitised as a whole, not just its title part. The
+  // ASIN and position are interpolated raw from metadata or from hand-entered
+  // overrides, and a separator in either would otherwise turn one folder name
+  // into a directory path and silently move the book somewhere else.
+  const bookFolder = sanitizeSegment(
+    numStr ? `${numStr} - ${cleanBookTitle}${asinSuffix}` : `${cleanBookTitle}${asinSuffix}`
+  ) || 'Unknown Title'
 
   const parts = [libraryRoot, author]
   if (cleanSeries) parts.push(cleanSeries)
@@ -219,7 +227,7 @@ async function fetchOneByAsin(asin, { region = 'us' } = {}) {
 
 module.exports = {
   fetchMetadata, buildProposal, fetchByAsin, normalize, cleanTitle,
-  searchTitleMulti, fetchOneByAsin, searchBestMatch,
+  searchTitleMulti, fetchOneByAsin, searchBestMatch, formatPosition,
   cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE,
 }

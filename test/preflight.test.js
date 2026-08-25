@@ -98,3 +98,92 @@ test('preflight: rejects two approved moves with the same destination', () => {
   assert.equal(out[1].ok, false)
   assert.match(out[0].reason, /same destination/)
 })
+
+// --- Destination-path integrity ------------------------------------------
+
+const fsx = require('node:fs')
+const osx = require('node:os')
+const pathx = require('node:path')
+
+function tmpLib() {
+  return fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'abs-pre-'))
+}
+function mkBook(root, rel, files = ['a.m4b']) {
+  const dir = pathx.join(root, rel)
+  fsx.mkdirSync(dir, { recursive: true })
+  for (const f of files) fsx.writeFileSync(pathx.join(dir, f), '')
+  return dir
+}
+
+test('preflight: refuses to nest a book inside an existing book folder', () => {
+  // `Cradle` exists as a book folder while another book wants
+  // `Cradle/01 - Unsouled`. mkdir -p would silently reuse it and bury one
+  // book inside the other.
+  const root = tmpLib()
+  mkBook(root, pathx.join('Will Wight', 'Cradle'))
+  const from = mkBook(root, 'Unsouled')
+  const to = pathx.join(root, 'Will Wight', 'Cradle', '01 - Unsouled')
+
+  const approved = [{ path: from, proposedPath: to }]
+  const session = { books: [{ path: from, proposedPath: to }] }
+  const [result] = preflight(approved, session, root)
+
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /nest this book inside another book/)
+})
+
+test('preflight: refuses when a folder on the destination path is itself moving', () => {
+  const root = tmpLib()
+  const cradle = mkBook(root, pathx.join('Will Wight', 'Cradle'))
+  const from = mkBook(root, 'Unsouled')
+  const to = pathx.join(root, 'Will Wight', 'Cradle', '01 - Unsouled')
+
+  const approved = [
+    { path: from, proposedPath: to },
+    { path: cradle, proposedPath: pathx.join(root, 'Will Wight', 'Cradle Book [B00XXXXXXX]') },
+  ]
+  const session = { books: approved.map(a => ({ path: a.path, proposedPath: a.proposedPath })) }
+  const [result] = preflight(approved, session, root)
+
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /itself being moved/)
+})
+
+test('preflight: allows a destination whose ancestors are plain series folders', () => {
+  const root = tmpLib()
+  fsx.mkdirSync(pathx.join(root, 'Will Wight', 'Cradle'), { recursive: true })
+  const from = mkBook(root, 'Unsouled')
+  const to = pathx.join(root, 'Will Wight', 'Cradle', '01 - Unsouled')
+
+  const approved = [{ path: from, proposedPath: to }]
+  const session = { books: [{ path: from, proposedPath: to }] }
+  assert.deepEqual(preflight(approved, session, root)[0], { ok: true })
+})
+
+test('preflight: refuses to move a folder inside itself', () => {
+  const root = tmpLib()
+  const from = mkBook(root, 'Some Book')
+  const to = pathx.join(from, 'nested')
+
+  const approved = [{ path: from, proposedPath: to }]
+  const session = { books: [{ path: from, proposedPath: to }] }
+  const [result] = preflight(approved, session, root)
+
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /inside the source folder/)
+})
+
+test('preflight: refuses when a file blocks the destination path', () => {
+  const root = tmpLib()
+  fsx.mkdirSync(pathx.join(root, 'Author'), { recursive: true })
+  fsx.writeFileSync(pathx.join(root, 'Author', 'Series'), 'not a directory')
+  const from = mkBook(root, 'Book')
+  const to = pathx.join(root, 'Author', 'Series', '01 - Book')
+
+  const approved = [{ path: from, proposedPath: to }]
+  const session = { books: [{ path: from, proposedPath: to }] }
+  const [result] = preflight(approved, session, root)
+
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /file blocks the destination path/)
+})

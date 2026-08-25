@@ -101,3 +101,26 @@ test('buildProposal: changed=false when proposed path equals current path', () =
   }, ROOT)
   assert.equal(r.changed, false)
 })
+
+test('buildProposal: a non-numeric series position does not become a folder named NaN', () => {
+  const r = buildProposal(folder(), {
+    asin: 'B0DD', title: 'Foo', authors: ['A B'], seriesName: 'S', seriesPosition: 'abc',
+  }, ROOT)
+  assert.ok(!r.proposedPath.includes('NaN'), r.proposedPath)
+  assert.equal(path.basename(r.proposedPath), 'Foo [B0DD]')
+})
+
+test('buildProposal: separators in the ASIN cannot create extra folders', () => {
+  const r = buildProposal(folder(), {
+    asin: 'B01/../../etc', title: 'Foo', authors: ['A B'], seriesName: null, seriesPosition: null,
+  }, ROOT)
+  // Standalone: author/book and nothing deeper, whatever the ASIN contained.
+  assert.equal(path.relative(ROOT, r.proposedPath).split(path.sep).length, 2)
+})
+
+test('buildProposal: separators in the series position cannot create extra folders', () => {
+  const r = buildProposal(folder(), {
+    asin: 'B0EE', title: 'Foo', authors: ['A B'], seriesName: 'S', seriesPosition: '1/x',
+  }, ROOT)
+  assert.equal(path.relative(ROOT, r.proposedPath).split(path.sep).length, 3)
+})
