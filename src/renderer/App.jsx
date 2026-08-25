@@ -13,7 +13,7 @@ export default function App() {
   const [savedSession, setSavedSession] = useState(null)
   const [scanning, setScanning] = useState(false)
   const [scanProgress, setScanProgress] = useState(null)
-  const [metadataProgress, setMetadataProgress] = useState(null)
+  const [enrichProgress, setEnrichProgress] = useState(null)
   const [executeProgress, setExecuteProgress] = useState(null)
   const [books, setBooks] = useState([])
   const [skipped, setSkipped] = useState([])
@@ -36,9 +36,17 @@ export default function App() {
     })
 
     const unScan = window.electron.onScanProgress(setScanProgress)
-    const unMeta = window.electron.onMetadataProgress(setMetadataProgress)
+    // Enriched books stream in one at a time behind the library view.
+    const unBook = window.electron.onMetadataBook(({ book, done, total }) => {
+      setBooks(prev => prev.map(b => (b.path === book.path ? book : b)))
+      setEnrichProgress({ done, total })
+    })
+    const unDone = window.electron.onMetadataDone(stats => {
+      setEnrichProgress(null)
+      setScanInfo(prev => ({ ...(prev ?? {}), ...stats }))
+    })
     const unExec = window.electron.onExecuteProgress(setExecuteProgress)
-    return () => { unScan(); unMeta(); unExec() }
+    return () => { unScan(); unBook(); unDone(); unExec() }
   }, [])
 
   // Debounce-persist approved selections into the session
@@ -72,7 +80,7 @@ export default function App() {
     setScanning(true)
     setError(null)
     setScanProgress(null)
-    setMetadataProgress(null)
+    setEnrichProgress(null)
     setView('scanning')
     try {
       window.electron.saveSettings({ libraryPath: libPath, region })
@@ -171,7 +179,6 @@ export default function App() {
       {view === 'scanning' && (
         <ScanView
           scanProgress={scanProgress}
-          metadataProgress={metadataProgress}
           onCancel={() => window.electron.cancelScan()}
         />
       )}
@@ -190,6 +197,8 @@ export default function App() {
           scanning={scanning}
           skipped={skipped}
           scanInfo={scanInfo}
+          enrichProgress={enrichProgress}
+          onStopEnriching={() => window.electron.cancelScan()}
           error={error}
         />
       )}
@@ -204,7 +213,6 @@ export default function App() {
               ? executeProgress.current / executeProgress.total
               : 0,
           }}
-          metadataProgress={null}
         />
       )}
       {confirming && (

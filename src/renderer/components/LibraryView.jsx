@@ -15,6 +15,7 @@ const FILTERS = [
   { id: 'duplicate',    label: 'Duplicate' },
   { id: 'no_match',     label: 'No match found' },
   { id: 'cosmetic',     label: 'Cosmetic only' },
+  { id: 'pending',      label: 'Still looking up' },
 ]
 
 const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly'])
@@ -32,7 +33,8 @@ function matchFilter(book, id) {
   if (id === 'all') return true
   if (id === 'issues') return book.issues?.length > 0
   if (id === 'cosmetic') return !!book.cosmetic
-  if (id === 'no_match') return !book.metadata
+  if (id === 'pending') return !!book.pending
+  if (id === 'no_match') return !book.pending && !book.metadata
   if (id === 'bad_structure') return book.issues?.some(i => BAD_STRUCTURE.has(i.code))
   return book.issues?.some(i => i.code === id)
 }
@@ -50,7 +52,7 @@ function searchText(book) {
 
 export default function LibraryView({
   books, approved, onApproveChange, onExecute, onRescan, onBack,
-  onBookUpdated, scanning, skipped, scanInfo, error,
+  onBookUpdated, scanning, skipped, scanInfo, enrichProgress, onStopEnriching, error,
 }) {
   // Open on what needs attention. Landing on "All" buries the handful of
   // problems among thousands of correctly-filed books.
@@ -68,7 +70,8 @@ export default function LibraryView({
     for (const b of books) {
       if (b.issues?.length > 0) c.issues++
       if (b.cosmetic) c.cosmetic++
-      if (!b.metadata) c.no_match++
+      if (b.pending) c.pending++
+      else if (!b.metadata) c.no_match++
       let countedBadStructure = false
       for (const issue of (b.issues ?? [])) {
         if (BAD_STRUCTURE.has(issue.code)) {
@@ -164,12 +167,28 @@ export default function LibraryView({
         </div>
       </div>
 
-      {scanInfo?.cancelled && (
+      {/* Driven by scanInfo.enriching as well as the per-book stream: the
+          first lookup takes a second to land, and a library full of pending
+          cards with no explanation above them is worse than a bar at zero. */}
+      {(enrichProgress || scanInfo?.enriching) && (
+        <div className="notice notice-progress">
+          <span
+            className="notice-bar"
+            style={{ '--pct': `${Math.round(((enrichProgress?.done ?? 0) / Math.max(enrichProgress?.total ?? scanInfo?.discovered ?? 1, 1)) * 100)}%` }}
+          />
+          Looking up metadata — <strong>{enrichProgress?.done ?? 0}</strong> of{' '}
+          <strong>{enrichProgress?.total ?? scanInfo?.discovered ?? 0}</strong>. You can review
+          and fix what has already resolved while this finishes.
+          <button className="link-btn" onClick={onStopEnriching}>Stop looking up</button>
+        </div>
+      )}
+
+      {!enrichProgress && !scanInfo?.enriching && scanInfo?.cancelled && (
         <div className="notice notice-warning">
-          Scan stopped early — <strong>{scanInfo.analysed}</strong> of{' '}
-          <strong>{scanInfo.discovered}</strong> books were analyzed. The rest have not been
-          looked at yet.
-          <button className="link-btn" onClick={onRescan} disabled={scanning}>Finish the scan</button>
+          Metadata lookup stopped early — <strong>{scanInfo.analysed}</strong> of{' '}
+          <strong>{scanInfo.discovered}</strong> books were looked up. The rest have not been
+          checked yet.
+          <button className="link-btn" onClick={onRescan} disabled={scanning}>Finish the lookups</button>
         </div>
       )}
 

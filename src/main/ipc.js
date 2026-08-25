@@ -38,68 +38,30 @@ function registerHandlers(win) {
     return result.canceled ? null : result.filePaths[0]
   })
 
-  ipcMain.handle('library:scan', async (_, libraryPath) => {
-    audnexus.resetCancel()
-    const { region } = loadSettings()
+  // Turn one scanned folder into a full book record: metadata lookup,
+  // proposed destination, structural diff and issues.
+  async function enrichBook(item, libraryPath, region, sessionCache) {
+    const cached = (item.asin && sessionCache.get(item.asin)) || sessionCache.get(item.path) || null
 
-    // Build metadata cache from existing session — key by ASIN and original path
-    const existingSession = store.readSession()
-    const metaCache = new Map()
-    if (existingSession?.books) {
-      for (const b of existingSession.books) {
-        if (b.metadata?.asin) metaCache.set(b.metadata.asin, b.metadata)
-        if (b.asin && b.metadata) metaCache.set(b.asin, b.metadata)
-        if (b.path && b.metadata) metaCache.set(b.path, b.metadata)
-      }
+    let metadata = cached
+    let lookupError = null
+    let matchScore = cached ? 1 : 0
+    let usedApi = false
+
+    if (!metadata) {
+      const res = await audnexus.fetchMetadata(item, metadataCache, { region })
+      metadata = res.metadata
+      lookupError = res.error
+      matchScore = res.matchScore ?? 0
+      usedApi = !!metadata && !res.fromCache
     }
 
-    win.webContents.send('scan:progress', { phase: 'scanning', message: 'Walking library…', progress: 0.05 })
-    const { books: folders, skipped } = await scanner.scan(libraryPath)
-
-    win.webContents.send('scan:progress', {
-      phase: 'classifying',
-      message: `Classifying ${folders.length} folders…`,
-      progress: 0.1,
-    })
-    const classified = classifier.classifyAll(folders)
-
-    // Fetch metadata for ALL books — clean and non-clean alike
-    // Cache hits are instant; only truly new books hit the API
-    const books = []
-    let apiCalls = 0
-    let apiErrors = 0
-    for (let i = 0; i < classified.length; i++) {
-      if (audnexus.isCancelled()) break
-
-      const item = classified[i]
-      const cached = (item.asin && metaCache.get(item.asin)) || metaCache.get(item.path) || null
-
-      win.webContents.send('metadata:progress', {
-        current: i + 1,
-        total: classified.length,
-        folderName: item.folderName,
-        progress: (i + 1) / classified.length,
-        fromCache: !!cached,
-      })
-
-      let metadata = cached
-      let lookupError = null
-      let matchScore = cached ? 1 : 0
-      if (!metadata) {
-        const res = await audnexus.fetchMetadata(item, metadataCache, { region })
-        metadata = res.metadata
-        lookupError = res.error
-        matchScore = res.matchScore ?? 0
-        if (metadata && !res.fromCache) apiCalls++
-        if (lookupError) apiErrors++
-      }
-
-      let book
-      if (metadata) {
-        const proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
-        const proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
-        const diff = diffLocation(item.relativePath, proposedRelativePath)
-        book = {
+    if (metadata) {
+      const proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
+      const proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
+      const diff = diffLocation(item.relativePath, proposedRelativePath)
+      return {
+        book: {
           ...proposal,
           proposedRelativePath,
           diff,
@@ -110,70 +72,185 @@ function registerHandlers(win) {
           cosmetic: diff.cosmetic,
           issues: computeIssues(item, metadata, diff),
           lookupError: null,
-        }
-      } else {
-        const issues = computeIssues(item, null)
-        if (lookupError) {
-          issues.push({ code: 'lookup_error', label: `Lookup failed: ${lookupError}`, severity: 'error' })
-        }
-        book = {
-          ...item,
-          metadata: null,
-          proposedPath: null,
-          confidence: 0,
-          changed: false,
-          cosmetic: false,
-          diff: null,
-          issues,
-          lookupError,
-        }
+          pending: false,
+        },
+        usedApi,
+        lookupError: null,
       }
-      books.push(book)
+    }
+
+    const issues = computeIssues(item, null)
+    if (lookupError) {
+      issues.push({ code: 'lookup_error', label: `Lookup failed: ${lookupError}`, severity: 'error' })
+    }
+    return {
+      book: {
+        ...item,
+        metadata: null,
+        proposedPath: null,
+        proposedRelativePath: null,
+        confidence: 0,
+        changed: false,
+        cosmetic: false,
+        diff: null,
+        issues,
+        lookupError,
+        pending: false,
+      },
+      usedApi: false,
+      lookupError,
+    }
+  }
+
+  // Metadata lookups are rate-limited to one per second, so a first scan of a
+  // large library takes tens of minutes. Blocking the whole review screen on
+  // that meant staring at a progress bar before seeing a single book.
+  // Enrichment now runs behind the library: results stream in per book, and
+  // the session is flushed periodically so an execute mid-pass sees current
+  // proposals.
+  let enrichment = null
+
+  function flushSession() {
+    if (!enrichment || enrichment.pendingWrites.size === 0) return
+    const session = store.readSession()
+    if (!session?.books) return
+    const updates = enrichment.pendingWrites
+    store.writeSession({
+      ...session,
+      books: session.books.map(b => updates.get(b.path) ?? b),
+      scan: { ...(session.scan ?? {}), ...enrichment.stats() },
+    })
+    updates.clear()
+  }
+
+  const FLUSH_EVERY = 20
+
+  async function runEnrichment(libraryPath, region, items, sessionCache) {
+    let done = 0
+    let apiCalls = 0
+    let apiErrors = 0
+
+    enrichment = {
+      libraryPath,
+      pendingWrites: new Map(),
+      stats: () => ({
+        analysed: done,
+        discovered: items.length,
+        apiCalls,
+        apiErrors,
+        cancelled: audnexus.isCancelled(),
+        enriching: done < items.length && !audnexus.isCancelled(),
+      }),
+    }
+
+    for (const item of items) {
+      if (audnexus.isCancelled()) break
+
+      const { book, usedApi, lookupError } = await enrichBook(item, libraryPath, region, sessionCache)
+      done++
+      if (usedApi) apiCalls++
+      if (lookupError) apiErrors++
+
+      enrichment.pendingWrites.set(book.path, book)
+      if (!win.isDestroyed()) {
+        win.webContents.send('metadata:book', { book, done, total: items.length })
+      }
+      if (enrichment.pendingWrites.size >= FLUSH_EVERY) flushSession()
     }
 
     metadataCache.save()
+    const stats = enrichment.stats()
+    flushSession()
+    enrichment = null
 
-    // Cancelling breaks out of the lookup loop partway through. The books
-    // gathered so far are analysed correctly, but they are not the whole
-    // library, and a header confidently reading "340 books" over a library of
-    // 2,000 invites decisions made on a partial picture.
-    const cancelled = audnexus.isCancelled()
-    const analysed = books.length
-    const discovered = classified.length
+    if (!win.isDestroyed()) {
+      win.webContents.send('metadata:done', { ...stats, enriching: false })
+    }
+  }
 
-    const issueCount = books.filter(b => b.issues.length > 0).length
-    const errorSuffix = apiErrors > 0 ? ` · ${apiErrors} lookup error${apiErrors !== 1 ? 's' : ''}` : ''
-    win.webContents.send('scan:progress', {
-      phase: 'done',
-      message: cancelled
-        ? `Stopped — ${analysed} of ${discovered} books analyzed`
-        : `${analysed} books — ${issueCount} with issues · ${apiCalls} new lookups, ${analysed - apiCalls} from cache${errorSuffix}`,
-      progress: 1,
+  ipcMain.handle('library:scan', async (_, libraryPath) => {
+    audnexus.resetCancel()
+    const { region } = loadSettings()
+
+    // Reuse metadata already resolved in the previous session, keyed by ASIN
+    // and by original path, so a rescan does not re-fetch a known book.
+    const existingSession = store.readSession()
+    const sessionCache = new Map()
+    if (existingSession?.books) {
+      for (const b of existingSession.books) {
+        if (b.metadata?.asin) sessionCache.set(b.metadata.asin, b.metadata)
+        if (b.asin && b.metadata) sessionCache.set(b.asin, b.metadata)
+        if (b.path && b.metadata) sessionCache.set(b.path, b.metadata)
+      }
+    }
+
+    win.webContents.send('scan:progress', { phase: 'scanning', message: 'Walking library…', progress: 0.05 })
+    const { books: folders, skipped } = await scanner.scan(libraryPath, {
+      onProgress: ({ visited, found }) => {
+        win.webContents.send('scan:progress', {
+          phase: 'scanning',
+          message: `Walking library — ${found} book${found !== 1 ? 's' : ''} in ${visited} folders…`,
+          progress: 0.05,
+        })
+      },
     })
 
+    win.webContents.send('scan:progress', {
+      phase: 'classifying',
+      message: `Classifying ${folders.length} folders…`,
+      progress: 0.5,
+    })
+    const classified = classifier.classifyAll(folders)
+
+    // Every book starts as a placeholder so the library is browsable at once.
+    const books = classified.map(item => ({
+      ...item,
+      metadata: null,
+      proposedPath: null,
+      proposedRelativePath: null,
+      confidence: 0,
+      changed: false,
+      cosmetic: false,
+      diff: null,
+      issues: computeIssues(item, null),
+      lookupError: null,
+      pending: true,
+    }))
+
     const scan = {
-      cancelled,
-      analysed,
-      discovered,
-      apiCalls,
-      apiErrors,
+      cancelled: false,
+      enriching: books.length > 0,
+      analysed: 0,
+      discovered: books.length,
+      apiCalls: 0,
+      apiErrors: 0,
       completedAt: new Date().toISOString(),
     }
 
     store.writeSession({
       libraryPath,
       scannedAt: scan.completedAt,
-      total: analysed,
+      total: books.length,
       books,
       skipped,
       scan,
       approvedPaths: [],
     })
 
-    return { total: analysed, books, skipped, scan, apiCalls }
+    win.webContents.send('scan:progress', { phase: 'done', message: `${books.length} books found`, progress: 1 })
+
+    // Deliberately not awaited: the renderer gets the library now and the
+    // lookups arrive behind it.
+    runEnrichment(libraryPath, region, classified, sessionCache)
+
+    return { total: books.length, books, skipped, scan }
   })
 
-  ipcMain.handle('library:cancel', () => audnexus.cancel())
+  ipcMain.handle('library:cancel', () => {
+    audnexus.cancel()
+    flushSession()
+    return true
+  })
 
   ipcMain.handle('audnexus:search', async (_, { title, author }) => {
     const { region } = loadSettings()
@@ -259,6 +336,9 @@ function registerHandlers(win) {
   })
 
   ipcMain.handle('proposals:execute', async (_, approved) => {
+    // Commit anything enrichment is still holding, so preflight compares
+    // against the proposals the user is actually looking at.
+    flushSession()
     const session = store.readSession()
     const libraryPath = session?.libraryPath ?? null
 

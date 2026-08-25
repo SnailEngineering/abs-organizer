@@ -505,3 +505,21 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 .config-footer-note { font-size: 0.75rem; color: var(--text-muted); }
 .config-footer-note .link-btn { font-size: 0.75rem; }
+
+/* --- Background enrichment --- */
+.notice-progress {
+  position: relative;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.notice-progress strong { color: var(--text); }
+.notice-bar {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  width: var(--pct, 0%);
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  transition: width 0.3s ease;
+  pointer-events: none;
+}
+.notice-progress > *:not(.notice-bar) { position: relative; }
+
+.book-card.pending { opacity: 0.6; border-style: dashed; }
+.pending-note { font-size: 0.7rem; color: var(--text-muted); }

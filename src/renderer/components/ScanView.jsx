@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export default function ScanView({ scanProgress, metadataProgress, onCancel }) {
+export default function ScanView({ scanProgress, onCancel }) {
   const label = scanProgress?.message ?? 'Starting…'
   const scanPct = scanProgress?.progress ?? 0
   const [cancelling, setCancelling] = useState(false)
@@ -17,14 +17,6 @@ export default function ScanView({ scanProgress, metadataProgress, onCancel }) {
       <div className="progress-block">
         <progress value={scanPct} max={1} />
       </div>
-
-      {metadataProgress && (
-        <div className="progress-block">
-          <p>Fetching metadata ({metadataProgress.current}/{metadataProgress.total})</p>
-          <p className="sub">{metadataProgress.folderName}</p>
-          <progress value={metadataProgress.progress} max={1} />
-        </div>
-      )}
 
       {onCancel && (
         <div className="scan-actions">

@@ -16,10 +16,15 @@ contextBridge.exposeInMainWorld('electron', {
     ipcRenderer.on('scan:progress', handler)
     return () => ipcRenderer.removeListener('scan:progress', handler)
   },
-  onMetadataProgress: callback => {
+  onMetadataBook: callback => {
     const handler = (_, data) => callback(data)
-    ipcRenderer.on('metadata:progress', handler)
-    return () => ipcRenderer.removeListener('metadata:progress', handler)
+    ipcRenderer.on('metadata:book', handler)
+    return () => ipcRenderer.removeListener('metadata:book', handler)
+  },
+  onMetadataDone: callback => {
+    const handler = (_, data) => callback(data)
+    ipcRenderer.on('metadata:done', handler)
+    return () => ipcRenderer.removeListener('metadata:done', handler)
   },
   onExecuteProgress: callback => {
     const handler = (_, data) => callback(data)

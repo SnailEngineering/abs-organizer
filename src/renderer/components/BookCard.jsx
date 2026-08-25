@@ -24,7 +24,8 @@ export default function BookCard({ book, approved, onToggle, onEdit }) {
   const canFix = book.changed && !!book.proposedPath
 
   let cardClass = 'book-card'
-  if (canFix && approved) cardClass += ' has-issues approved'
+  if (book.pending) cardClass += ' pending'
+  else if (canFix && approved) cardClass += ' has-issues approved'
   else if (hasIssues) cardClass += ' has-issues'
   else cardClass += ' clean'
 
@@ -75,8 +76,9 @@ export default function BookCard({ book, approved, onToggle, onEdit }) {
       </div>
 
       <div className="card-right">
-        {!hasIssues && !canFix && <span className="clean-badge" title="Correctly filed">✓</span>}
-        {hasIssues && !canFix && <span className="no-fix-note">No fix found</span>}
+        {book.pending && <span className="pending-note">Looking up…</span>}
+        {!book.pending && !hasIssues && !canFix && <span className="clean-badge" title="Correctly filed">✓</span>}
+        {!book.pending && hasIssues && !canFix && <span className="no-fix-note">No fix found</span>}
         {canFix && (
           <>
             <button
@@ -91,7 +93,7 @@ export default function BookCard({ book, approved, onToggle, onEdit }) {
             </span>
           </>
         )}
-        {onEdit && (
+        {onEdit && !book.pending && (
           <button className="card-edit-btn" onClick={onEdit}>Edit</button>
         )}
       </div>
