@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import ConfirmButton from './ConfirmButton'
 
 function formatTimestamp(iso) {
   if (!iso) return ''
@@ -20,8 +21,7 @@ export default function HistoryView({ onBack }) {
     setBatches(b)
   }
 
-  async function handleUndo(batchId, movedCount) {
-    if (!confirm(`Revert ${movedCount} move${movedCount !== 1 ? 's' : ''} from this batch?`)) return
+  async function handleUndo(batchId) {
     setBusy(batchId)
     const out = await window.electron.undoBatch(batchId)
     setBusy(null)
@@ -65,12 +65,14 @@ export default function HistoryView({ onBack }) {
               </div>
             </div>
             {b.undoable && (
-              <button
-                onClick={() => handleUndo(b.batchId, b.counts.moved)}
-                disabled={busy === b.batchId}
+              <ConfirmButton
+                onConfirm={() => handleUndo(b.batchId)}
+                busy={busy === b.batchId}
+                busyLabel="Reverting…"
+                confirmLabel={`Confirm revert of ${b.counts.moved}`}
               >
-                {busy === b.batchId ? 'Reverting…' : 'Undo batch'}
-              </button>
+                Undo {b.counts.moved} move{b.counts.moved !== 1 ? 's' : ''}
+              </ConfirmButton>
             )}
           </div>
         ))}

@@ -306,26 +306,59 @@ function registerHandlers(win) {
     return true
   })
 
-  ipcMain.handle('history:list', () => {
-    const session = store.readSession()
-    return history.listBatches(session?.libraryPath ?? null)
-  })
+  // moves.log lives with the library, not with the scan session. Reading the
+  // path from the session meant history went blank the moment the session was
+  // cleared — including immediately after an undo, which used to clear it —
+  // so a full log on disk reported "no moves have been performed yet".
+  function historyLibraryPath() {
+    return store.readSession()?.libraryPath ?? loadSettings().libraryPath ?? null
+  }
 
-  ipcMain.handle('history:plan-undo', (_, batchId) => {
-    const session = store.readSession()
-    return history.planUndo(session?.libraryPath ?? null, batchId)
-  })
+  ipcMain.handle('history:list', () => history.listBatches(historyLibraryPath()))
+
+  ipcMain.handle('history:plan-undo', (_, batchId) => history.planUndo(historyLibraryPath(), batchId))
 
   ipcMain.handle('history:undo', (_, batchId) => {
-    const session = store.readSession()
-    const libraryPath = session?.libraryPath ?? null
+    const libraryPath = historyLibraryPath()
     if (!libraryPath) return []
     const results = history.executeUndo(libraryPath, batchId)
-    // Re-scan would be needed to refresh session books to their original
-    // paths — for now we just clear the session so the user notices.
-    if (results.some(r => r.ok || r.status === 'undone')) {
-      store.clearSession()
+
+    // Walk the session back to match the disk rather than discarding it. A
+    // rescan of a large library is expensive, and throwing one away as the
+    // price of undo made undo something to avoid.
+    const session = store.readSession()
+    const reverted = new Map(
+      results.filter(r => r.status === 'undone').map(r => [r.undoFrom, r.undoTo])
+    )
+    if (session?.books && reverted.size > 0) {
+      const updatedBooks = session.books.map(book => {
+        const original = reverted.get(book.path)
+        if (!original) return book
+        const relativePath = path.relative(session.libraryPath, original)
+        return {
+          ...book,
+          path: original,
+          folderName: path.basename(original),
+          relativePath,
+          segments: relativePath.split(path.sep),
+          asin: extractAsin(path.basename(original)),
+          // The book is back where it started, so whatever was wrong with
+          // its location is wrong again. A rescan re-derives the detail.
+          issues: [{ code: 'stale', label: 'Re-scan to re-check', severity: 'info' }],
+          changed: false,
+          cosmetic: false,
+          diff: null,
+          proposedPath: null,
+          proposedRelativePath: null,
+        }
+      })
+      store.writeSession({
+        ...session,
+        books: updatedBooks,
+        approvedPaths: (session.approvedPaths ?? []).filter(p => !reverted.has(p)),
+      })
     }
+
     return results
   })
 }

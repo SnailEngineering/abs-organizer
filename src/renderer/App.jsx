@@ -4,6 +4,7 @@ import ScanView from './components/ScanView'
 import LibraryView from './components/LibraryView'
 import SummaryView from './components/SummaryView'
 import HistoryView from './components/HistoryView'
+import ConfirmMoves from './components/ConfirmMoves'
 
 export default function App() {
   const [view, setView] = useState('config')
@@ -19,6 +20,7 @@ export default function App() {
   const [results, setResults] = useState([])
   const [lastBatchId, setLastBatchId] = useState(null)
   const [error, setError] = useState(null)
+  const [confirming, setConfirming] = useState(null)
 
   const saveApprovedTimer = useRef(null)
 
@@ -97,8 +99,17 @@ export default function App() {
     await runScan(libraryPath)
   }
 
-  async function handleExecute() {
+  // Ask before touching the filesystem. `handleExecute` only runs once the
+  // user has seen the full list of moves and confirmed it.
+  function requestExecute() {
     const toMove = books.filter(b => approved.has(b.path))
+    if (toMove.length === 0) return
+    setConfirming(toMove)
+  }
+
+  async function handleExecute() {
+    const toMove = confirming ?? books.filter(b => approved.has(b.path))
+    setConfirming(null)
     setExecuteProgress(null)
     setError(null)
     setView('executing')
@@ -159,7 +170,7 @@ export default function App() {
           books={books}
           approved={approved}
           onApproveChange={setApproved}
-          onExecute={handleExecute}
+          onExecute={requestExecute}
           onRescan={handleRescan}
           onBack={handleBack}
           onBookUpdated={updated => {
@@ -183,6 +194,13 @@ export default function App() {
               : 0,
           }}
           metadataProgress={null}
+        />
+      )}
+      {confirming && (
+        <ConfirmMoves
+          books={confirming}
+          onCancel={() => setConfirming(null)}
+          onConfirm={handleExecute}
         />
       )}
       {view === 'summary' && (

@@ -1,22 +1,27 @@
 import React, { useState } from 'react'
+import ConfirmButton from './ConfirmButton'
 
 export default function SummaryView({ results, batchId, remainingIssues, onContinue, onBack }) {
   const moved   = results.filter(r => r.status === 'moved')
   const skipped = results.filter(r => r.status === 'skipped')
   const failed  = results.filter(r => r.status === 'error')
 
-  const [undoState, setUndoState] = useState('idle') // idle | confirming | running | done
+  const [undoing, setUndoing] = useState(false)
   const [undoResults, setUndoResults] = useState(null)
 
   async function handleUndo() {
-    if (undoState === 'idle') { setUndoState('confirming'); return }
-    setUndoState('running')
+    setUndoing(true)
     const out = await window.electron.undoBatch(batchId)
     setUndoResults(out)
-    setUndoState('done')
+    setUndoing(false)
   }
 
-  const canUndo = batchId && moved.length > 0 && undoState !== 'done'
+  const remainingToUndo = undoResults
+    ? undoResults.filter(r => r.status !== 'undone').length
+    : moved.length
+  // Still offered after a partial revert, so the failures can be retried once
+  // whatever blocked them is out of the way.
+  const canUndo = batchId && remainingToUndo > 0
 
   return (
     <div className="summary-view">
@@ -55,7 +60,7 @@ export default function SummaryView({ results, batchId, remainingIssues, onConti
         <p className="log-note">Move log appended to moves.log in your library folder.</p>
       )}
 
-      {undoState === 'done' && undoResults && (
+      {undoResults && (
         <div className="undo-result">
           Reverted {undoResults.filter(r => r.status === 'undone').length} of {undoResults.length} moves.
           {undoResults.some(r => r.status !== 'undone') && (
@@ -72,11 +77,14 @@ export default function SummaryView({ results, batchId, remainingIssues, onConti
         </button>
         <button onClick={onBack}>Library config</button>
         {canUndo && (
-          <button onClick={handleUndo} disabled={undoState === 'running'}>
-            {undoState === 'idle' && `Undo ${moved.length} move${moved.length !== 1 ? 's' : ''}`}
-            {undoState === 'confirming' && 'Click again to confirm undo'}
-            {undoState === 'running' && 'Reverting…'}
-          </button>
+          <ConfirmButton
+            onConfirm={handleUndo}
+            busy={undoing}
+            busyLabel="Reverting…"
+            confirmLabel={`Confirm revert of ${remainingToUndo}`}
+          >
+            {undoResults ? `Retry ${remainingToUndo} revert${remainingToUndo !== 1 ? 's' : ''}` : `Undo ${moved.length} move${moved.length !== 1 ? 's' : ''}`}
+          </ConfirmButton>
         )}
       </div>
     </div>
