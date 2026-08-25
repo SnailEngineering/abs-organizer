@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('electron', {
     return () => ipcRenderer.removeListener('execute:progress', handler)
   },
 
+  getCacheStats: () => ipcRenderer.invoke('cache:stats'),
+  clearCache: () => ipcRenderer.invoke('cache:clear'),
+
   getSession: () => ipcRenderer.invoke('session:get'),
   clearSession: () => ipcRenderer.invoke('session:clear'),
   saveApproved: paths => ipcRenderer.invoke('session:save-approved', paths),

@@ -319,6 +319,12 @@ function registerHandlers(win) {
     return { results, batchId }
   })
 
+  // metadata-cache exposed stats() and clear() but nothing ever called them,
+  // so a wrong cached record was stuck for its full 90-day life with no way
+  // to force a refresh.
+  ipcMain.handle('cache:stats', () => metadataCache.stats())
+  ipcMain.handle('cache:clear', () => { metadataCache.clear(); return true })
+
   ipcMain.handle('session:get', () => store.readSession())
   ipcMain.handle('session:clear', () => { store.clearSession(); return true })
   ipcMain.handle('session:save-approved', (_, approvedPaths) => {

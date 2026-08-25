@@ -9,6 +9,7 @@ import ConfirmMoves from './components/ConfirmMoves'
 export default function App() {
   const [view, setView] = useState('config')
   const [libraryPath, setLibraryPath] = useState('')
+  const [region, setRegion] = useState('us')
   const [savedSession, setSavedSession] = useState(null)
   const [scanning, setScanning] = useState(false)
   const [scanProgress, setScanProgress] = useState(null)
@@ -28,6 +29,7 @@ export default function App() {
   useEffect(() => {
     window.electron.getSettings().then(s => {
       if (s?.libraryPath) setLibraryPath(s.libraryPath)
+      if (s?.region) setRegion(s.region)
     })
     window.electron.getSession().then(s => {
       if (s?.books?.length > 0) setSavedSession(s)
@@ -73,7 +75,7 @@ export default function App() {
     setMetadataProgress(null)
     setView('scanning')
     try {
-      window.electron.saveSettings({ libraryPath: libPath })
+      window.electron.saveSettings({ libraryPath: libPath, region })
       const { books: fetched, skipped: skippedFolders, scan } = await window.electron.scanLibrary(libPath)
       setBooks(fetched)
       setSkipped(skippedFolders ?? [])
@@ -150,6 +152,11 @@ export default function App() {
       {view === 'config' && (
         <LibraryConfig
           libraryPath={libraryPath}
+          region={region}
+          onRegionChange={next => {
+            setRegion(next)
+            window.electron.saveSettings({ libraryPath, region: next })
+          }}
           savedSession={savedSession}
           onScan={handleScan}
           onResume={handleResume}

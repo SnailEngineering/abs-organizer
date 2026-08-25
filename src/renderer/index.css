@@ -483,3 +483,25 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 .notice-warning strong { color: var(--warning); }
 .notice .link-btn { padding: 0; }
+
+/* --- Config extras --- */
+.config-row { display: flex; flex-direction: column; gap: 0.35rem; width: 100%; max-width: 580px; }
+.config-field {
+  display: flex; align-items: center; gap: 0.6rem;
+  font-size: 0.82rem; color: var(--text-muted);
+}
+.config-field select {
+  flex: 1; padding: 0.45rem 0.6rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text); font-size: 0.85rem;
+  font-family: var(--font);
+}
+.config-field select:focus { border-color: var(--primary); outline: none; }
+.config-hint { font-size: 0.72rem; color: var(--text-muted); line-height: 1.45; }
+
+.config-footer {
+  display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap;
+  justify-content: center;
+}
+.config-footer-note { font-size: 0.75rem; color: var(--text-muted); }
+.config-footer-note .link-btn { font-size: 0.75rem; }
