@@ -37,5 +37,6 @@ contextBridge.exposeInMainWorld('electron', {
 
   searchAudnexus: (title, author) => ipcRenderer.invoke('audnexus:search', { title, author }),
   fetchByAsin: asin => ipcRenderer.invoke('audnexus:fetch-by-asin', asin),
+  previewProposal: (bookPath, overrides) => ipcRenderer.invoke('proposals:preview', { bookPath, overrides }),
   rebuildProposal: (bookPath, overrides) => ipcRenderer.invoke('proposals:rebuild', { bookPath, overrides }),
 })

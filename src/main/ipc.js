@@ -163,10 +163,11 @@ function registerHandlers(win) {
     return await audnexus.fetchOneByAsin(asin, { region })
   })
 
-  ipcMain.handle('proposals:rebuild', async (_, { bookPath, overrides }) => {
-    const session = store.readSession()
-    if (!session?.books) return null
-    const book = session.books.find(b => b.path === bookPath)
+  // Apply the edit drawer's overrides on top of a book's existing metadata
+  // and work out where it would land. Pure: no session write, so it is safe
+  // to call on every keystroke for the live preview.
+  function computeOverride(session, bookPath, overrides) {
+    const book = session?.books?.find(b => b.path === bookPath)
     if (!book) return null
 
     const merged = {
@@ -181,10 +182,35 @@ function registerHandlers(win) {
       seriesPosition: overrides.seriesPosition !== undefined
         ? (overrides.seriesPosition === '' ? null : overrides.seriesPosition)
         : book.metadata?.seriesPosition ?? null,
-      coverUrl: book.metadata?.coverUrl ?? null,
+      coverUrl: overrides.coverUrl ?? book.metadata?.coverUrl ?? null,
     }
+
     const rebuilt = audnexus.buildProposal(book, merged, session.libraryPath)
     const diff = diffLocation(book.relativePath, path.relative(session.libraryPath, rebuilt.proposedPath))
+    return { book, merged, rebuilt, diff }
+  }
+
+  // Preview only — deliberately does not touch the session. The drawer used
+  // to reach for the write-through handler on every debounce tick, so simply
+  // opening it and typing mutated the saved proposal, and Cancel left those
+  // edits behind while the list still showed the old one.
+  ipcMain.handle('proposals:preview', (_, { bookPath, overrides }) => {
+    const session = store.readSession()
+    const result = computeOverride(session, bookPath, overrides)
+    if (!result) return null
+    return {
+      proposedPath: result.rebuilt.proposedPath,
+      confidence: result.rebuilt.confidence,
+      changed: result.diff.changed,
+      diff: result.diff,
+    }
+  })
+
+  ipcMain.handle('proposals:rebuild', async (_, { bookPath, overrides }) => {
+    const session = store.readSession()
+    const result = computeOverride(session, bookPath, overrides)
+    if (!result) return null
+    const { merged, rebuilt, diff } = result
 
     // A hand-edited match is an explicit instruction, so any difference it
     // produces counts as a fix — including a title-only rename the automatic

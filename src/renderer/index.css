@@ -486,3 +486,9 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .resume-meta  { font-size: 0.78rem; color: var(--text-muted); }
 .resume-path  { font-size: 0.72rem; font-family: monospace; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resume-actions { display: flex; gap: 0.5rem; flex-shrink: 0; }
+
+/* --- Edit drawer field validation --- */
+.drawer-grid label.field-error input { border-color: var(--danger); }
+.field-error-msg { color: var(--danger); font-size: 0.68rem; margin-top: 0.15rem; }
+.search-result-title { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
+.search-result-score { font-size: 0.7rem; color: var(--text-muted); font-weight: 400; flex-shrink: 0; }

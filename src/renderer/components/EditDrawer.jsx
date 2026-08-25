@@ -1,17 +1,44 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 
-// A simple modal for overriding a book's metadata. The user can search
-// Audnexus to pick a different match, or manually tweak the author,
-// series, and series position fields. Save calls back to the main process
-// to rebuild the proposal — sanitisation + path validation runs there.
+// Override a book's metadata by hand, or by picking a different match from
+// Audible. Typing only ever previews — nothing is written until Apply — so
+// Cancel genuinely discards. Sanitisation and path validation stay in the
+// main process; this is just the form.
+
+function initialFields(book) {
+  const m = book.metadata ?? {}
+  return {
+    author: m.authors?.[0] ?? '',
+    title: m.title ?? '',
+    seriesName: m.seriesName ?? '',
+    seriesPosition: m.seriesPosition ?? '',
+    asin: m.asin ?? '',
+  }
+}
+
+const POSITION_RE = /^\d+(\.\d+)?$/
+const ASIN_RE = /^[B][A-Z0-9]{9}$/
+
+function validate(fields) {
+  const errors = {}
+  if (fields.seriesPosition && !POSITION_RE.test(fields.seriesPosition.trim())) {
+    errors.seriesPosition = 'Must be a number, e.g. 1 or 2.5'
+  }
+  if (fields.seriesPosition && !fields.seriesName.trim()) {
+    errors.seriesName = 'Needed for a numbered book'
+  }
+  if (fields.asin && !ASIN_RE.test(fields.asin.trim())) {
+    errors.asin = 'Audible IDs look like B003P2WO5E'
+  }
+  if (!fields.title.trim()) {
+    errors.title = 'Required'
+  }
+  return errors
+}
 
 export default function EditDrawer({ book, onClose, onApplied }) {
-  const m = book.metadata ?? {}
-  const [author, setAuthor] = useState(m.authors?.[0] ?? '')
-  const [title, setTitle] = useState(m.title ?? '')
-  const [seriesName, setSeriesName] = useState(m.seriesName ?? '')
-  const [seriesPosition, setSeriesPosition] = useState(m.seriesPosition ?? '')
-  const [asin, setAsin] = useState(m.asin ?? '')
+  const [fields, setFields] = useState(() => initialFields(book))
+  const [baseline] = useState(() => initialFields(book))
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -22,53 +49,88 @@ export default function EditDrawer({ book, onClose, onApplied }) {
   const [previewing, setPreviewing] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  // Rebuild preview whenever the user changes a field (debounced).
+  const drawerRef = useRef(null)
+
+  const errors = validate(fields)
+  const hasErrors = Object.keys(errors).length > 0
+  const dirty = Object.keys(fields).some(k => fields[k] !== baseline[k])
+
+  function set(key, value) {
+    setFields(f => ({ ...f, [key]: value }))
+  }
+
+  const requestClose = useCallback(() => {
+    if (dirty && !confirm('Discard your changes to this match?')) return
+    onClose()
+  }, [dirty, onClose])
+
+  // Preview only. This never writes to the session, so abandoning the drawer
+  // leaves the saved proposal exactly as it was.
   useEffect(() => {
+    if (hasErrors) return
+    let cancelled = false
     const t = setTimeout(async () => {
       setPreviewing(true)
-      const updated = await window.electron.rebuildProposal(book.path, {
-        author, title, seriesName, seriesPosition, asin,
-      })
+      const result = await window.electron.previewProposal(book.path, fields)
+      if (cancelled) return
       setPreviewing(false)
-      if (updated?.proposedPath) setPreview(updated.proposedPath)
+      if (result?.proposedPath) setPreview(result.proposedPath)
     }, 250)
-    return () => clearTimeout(t)
-  }, [author, title, seriesName, seriesPosition, asin])
+    return () => { cancelled = true; clearTimeout(t) }
+  }, [book.path, fields, hasErrors])
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); requestClose() }
+    }
+    const node = drawerRef.current
+    node?.addEventListener('keydown', onKey)
+    node?.querySelector('input')?.focus()
+    return () => node?.removeEventListener('keydown', onKey)
+  }, [requestClose])
 
   async function runSearch() {
     setSearching(true)
     setSearchError(null)
-    const q = searchQuery.trim() || title
-    const res = await window.electron.searchAudnexus(q, author || null)
+    const q = searchQuery.trim() || fields.title
+    const res = await window.electron.searchAudnexus(q, fields.author || null)
     setSearching(false)
     setSearchError(res.error)
     setSearchResults(res.results)
   }
 
   function pickResult(r) {
-    setTitle(r.title ?? '')
-    setAuthor(r.authors?.[0] ?? '')
-    setSeriesName(r.seriesName ?? '')
-    setSeriesPosition(r.seriesPosition ?? '')
-    setAsin(r.asin ?? '')
+    setFields({
+      author: r.authors?.[0] ?? '',
+      title: r.title ?? '',
+      seriesName: r.seriesName ?? '',
+      seriesPosition: r.seriesPosition ?? '',
+      asin: r.asin ?? '',
+    })
   }
 
-  async function handleSave() {
+  async function handleApply() {
+    if (hasErrors) return
     setSaving(true)
-    const updated = await window.electron.rebuildProposal(book.path, {
-      author, title, seriesName, seriesPosition, asin,
-    })
+    const updated = await window.electron.rebuildProposal(book.path, fields)
     setSaving(false)
     onApplied?.(updated)
     onClose()
   }
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <div className="drawer" onClick={e => e.stopPropagation()}>
+    <div className="drawer-backdrop" onClick={requestClose}>
+      <div
+        className="drawer"
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit match"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="drawer-header">
           <h3>Edit match</h3>
-          <button onClick={onClose}>Close</button>
+          <button onClick={requestClose}>Close</button>
         </div>
 
         <div className="drawer-section">
@@ -77,12 +139,12 @@ export default function EditDrawer({ book, onClose, onApplied }) {
         </div>
 
         <div className="drawer-section">
-          <div className="drawer-label">Search Audnexus</div>
+          <div className="drawer-label">Search Audible</div>
           <div className="drawer-row">
             <input
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder={`Search… (default: "${title}")`}
+              placeholder={`Search… (default: "${fields.title}")`}
               onKeyDown={e => e.key === 'Enter' && runSearch()}
             />
             <button onClick={runSearch} disabled={searching}>
@@ -96,8 +158,13 @@ export default function EditDrawer({ book, onClose, onApplied }) {
           {searchResults && searchResults.length > 0 && (
             <div className="search-results">
               {searchResults.map((r, i) => (
-                <button key={i} className="search-result" onClick={() => pickResult(r)}>
-                  <div className="search-result-title">{r.title}</div>
+                <button key={r.asin ?? i} className="search-result" onClick={() => pickResult(r)}>
+                  <div className="search-result-title">
+                    {r.title}
+                    {typeof r.matchScore === 'number' && (
+                      <span className="search-result-score">{Math.round(r.matchScore * 100)}%</span>
+                    )}
+                  </div>
                   <div className="search-result-sub">
                     {r.authors?.[0] ?? '—'}
                     {r.seriesName ? ` · ${r.seriesName}${r.seriesPosition ? ` #${r.seriesPosition}` : ''}` : ''}
@@ -112,26 +179,38 @@ export default function EditDrawer({ book, onClose, onApplied }) {
         <div className="drawer-section">
           <div className="drawer-label">Overrides</div>
           <div className="drawer-grid">
-            <label>Author<input value={author} onChange={e => setAuthor(e.target.value)} /></label>
-            <label>Title<input value={title} onChange={e => setTitle(e.target.value)} /></label>
-            <label>Series<input value={seriesName} onChange={e => setSeriesName(e.target.value)} placeholder="(none)" /></label>
-            <label>Series #<input value={seriesPosition} onChange={e => setSeriesPosition(e.target.value)} placeholder="(none)" /></label>
-            <label>ASIN<input value={asin} onChange={e => setAsin(e.target.value)} placeholder="(none)" /></label>
+            <Field label="Author"   value={fields.author}         onChange={v => set('author', v)} />
+            <Field label="Title"    value={fields.title}          onChange={v => set('title', v)} error={errors.title} />
+            <Field label="Series"   value={fields.seriesName}     onChange={v => set('seriesName', v)} placeholder="(none)" error={errors.seriesName} />
+            <Field label="Series #" value={fields.seriesPosition} onChange={v => set('seriesPosition', v)} placeholder="(none)" error={errors.seriesPosition} />
+            <Field label="ASIN"     value={fields.asin}           onChange={v => set('asin', v)} placeholder="(none)" error={errors.asin} />
           </div>
         </div>
 
         <div className="drawer-section">
           <div className="drawer-label">New destination {previewing ? '…' : ''}</div>
-          <code className="drawer-path to">{preview}</code>
+          {hasErrors
+            ? <p className="drawer-empty">Fix the fields above to see the destination.</p>
+            : <code className="drawer-path to">{preview}</code>}
         </div>
 
         <div className="drawer-actions">
-          <button onClick={onClose}>Cancel</button>
-          <button className="primary" onClick={handleSave} disabled={saving}>
+          <button onClick={requestClose}>Cancel</button>
+          <button className="primary" onClick={handleApply} disabled={saving || hasErrors || !dirty}>
             {saving ? 'Saving…' : 'Apply'}
           </button>
         </div>
       </div>
     </div>
+  )
+}
+
+function Field({ label, value, onChange, placeholder, error }) {
+  return (
+    <label className={error ? 'field-error' : undefined}>
+      {label}
+      <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} spellCheck={false} />
+      {error && <span className="field-error-msg">{error}</span>}
+    </label>
   )
 }
