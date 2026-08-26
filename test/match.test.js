@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 
 const { similarity, scoreCandidate, rankCandidates, compact } = require('../src/main/match')
-const { cleanTitle } = require('../src/main/audnexus')
+const { cleanTitle } = require('../src/main/media/audiobooks/audnexus')
 
 test('compact: strips spacing, punctuation and case', () => {
   assert.equal(compact("The Emperor's Blades"), 'theemperorsblades')

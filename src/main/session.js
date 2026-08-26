@@ -1,5 +1,5 @@
 const path = require('path')
-const { extractAsin } = require('./asin')
+const { extractAsin } = require('./media/audiobooks/asin')
 const settingsRepo = require('./db/repo/settings')
 const librariesRepo = require('./db/repo/libraries')
 const scansRepo = require('./db/repo/scans')

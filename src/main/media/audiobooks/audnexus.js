@@ -1,8 +1,8 @@
 const path = require('path')
-const { sanitizeSegment } = require('./paths')
-const { getJson, rateLimiter } = require('./http')
+const { sanitizeSegment } = require('../../paths')
+const { getJson, rateLimiter } = require('../../http')
 const audible = require('./audible')
-const { rankCandidates } = require('./match')
+const { rankCandidates } = require('../../match')
 const { cleanAuthorNames } = require('./names')
 
 const BASE_URL = 'https://api.audnex.us'

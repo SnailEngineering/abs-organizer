@@ -1,7 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { extractAsin, isAsin, sameAsin } = require('../src/main/asin')
+const { extractAsin, isAsin, sameAsin } = require('../src/main/media/audiobooks/asin')
 
 test('extractAsin: reads the familiar B-prefixed form', () => {
   assert.equal(extractAsin('Warbreaker [B003EZYDBO]'), 'B003EZYDBO')

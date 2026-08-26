@@ -4,7 +4,7 @@ const path = require('node:path')
 
 // audnexus.js calls electron-app-internal modules indirectly through paths.js;
 // but cleanTitle/buildProposal are pure. We require the module after a guard:
-const { buildProposal, shortTitle, acceptableTitles } = require('../src/main/audnexus')
+const { buildProposal, shortTitle, acceptableTitles } = require('../src/main/media/audiobooks/audnexus')
 
 const ROOT = path.sep === '/' ? '/lib' : 'C:\\lib'
 const join = (...p) => p.join(path.sep)

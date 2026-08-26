@@ -1,7 +1,7 @@
 const fsp = require('fs/promises')
 const path = require('path')
 
-const { extractAsin, ASIN_BODY } = require('./asin')
+const { extractAsin, ASIN_BODY } = require('./media/audiobooks/asin')
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.aac', '.ogg', '.flac', '.wav', '.opus'])
 

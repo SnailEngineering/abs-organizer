@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { classify, classifyAll } = require('../src/main/classifier')
+const { classify, classifyAll } = require('../src/main/media/audiobooks/classifier')
 
 function folder(over = {}) {
   return {

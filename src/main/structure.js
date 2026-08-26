@@ -1,5 +1,5 @@
 const path = require('path')
-const { extractAsin, sameAsin, ASIN_BODY } = require('./asin')
+const { extractAsin, sameAsin, ASIN_BODY } = require('./media/audiobooks/asin')
 
 // Compare a book's current location against its proposed one component by
 // component, so the app can tell a structural fix from cosmetic drift.

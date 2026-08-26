@@ -1,4 +1,4 @@
-const { getJson, rateLimiter } = require('./http')
+const { getJson, rateLimiter } = require('../../http')
 const { cleanAuthorNames } = require('./names')
 
 // Audnexus is an ASIN-keyed enrichment API with no search route

@@ -1,7 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { cleanAuthorName, cleanAuthorNames } = require('../src/main/names')
+const { cleanAuthorName, cleanAuthorNames } = require('../src/main/media/audiobooks/names')
 
 test('cleanAuthorName: leaves an ordinary name alone', () => {
   assert.equal(cleanAuthorName('Brandon Sanderson'), 'Brandon Sanderson')
