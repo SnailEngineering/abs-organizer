@@ -60,139 +60,22 @@ happened to those folders. The DB mirrors it for the History screen; the log sta
 
 ---
 
-## Phase 0 — Rename and re-platform
+## Shipped
 
-*Small, mechanical, do it first so every later path is already correct.*
+Completed phases are removed from this file as they land — `git log` is the record. What each one
+left behind that the rest of the plan depends on is noted here or in the appendices.
 
-- [x] Upgrade Electron `^33.4.0` → `^44.0.0` in `devDependencies`
-  - [x] `npm start` still launches; check `titleBarStyle: 'hiddenInset'`, the CSP header hook in
-        `src/main/index.js`, `setPermissionRequestHandler`, and `sandbox: true` still behave
-        — verified over CDP: React mounts under the dev CSP, the sandboxed preload bridge exposes
-        all 23 channels, `getCurrentPosition` is denied, and window chrome measures 0px
-  - [x] Bump `electron-builder` if needed; `npm run dist:dir` must still produce an app
-        — 26.15.3 was already current; produces `Snail Wrangler.app`, signed, on Electron 44
-- [x] Add `"engines": { "node": ">=22" }` to `package.json`
-- [x] Rename in `package.json`: `name` → `snail-wrangler`, `productName` → `Snail Wrangler`,
-      `appId` → `com.snailengineering.snail-wrangler`, update `description`
-- [x] **userData migration** — this is the part that bites. Electron derives the userData directory
-      from `name` in dev and `productName` when packaged, so renaming orphans the existing
-      `metadata-cache.json` (1,899 paid-for lookups) and `moves.log` history pointer
-  - [x] On startup, if the new userData dir has no `snail-wrangler.db` and no migrated marker, look
-        for `~/Library/Application Support/abs-organizer` **and** `.../ABS Organizer` (plus the
-        Windows/Linux equivalents) and copy `settings.json`, `session.json`, `metadata-cache.json` across
-  - [x] Leave the old directory intact — copy, never move
-  - [x] Write an `app_setting` marker so it only ever runs once — **written as a file**,
-        `userdata-migration.json`. Phase 1 revisited folding it into `app_setting` and it is the
-        wrong move: this copy has to happen *before* the database is opened, so its marker cannot
-        live inside it. The presence of `snail-wrangler.db` is a second guard. The separate
-        JSON-import marker (Phase 1) is an `app_setting` row as planned
-- [x] Update `CLAUDE.md` to describe the multi-media tool (`AGENTS.md` is a symlink, so it follows)
-- [x] Update `README` / repo description; **decide separately** whether to rename the GitHub repo
-      (`homepage` and `repository` fields need it if so) — README written (the repo never had one).
-      **Decided: rename locally now, leave GitHub until the end.** `homepage` and `repository` still
-      point at `abs-organizer`; see Phase 10
-- [x] Change the `User-Agent` in `src/main/http.js` from `abs-organizer/0.1.0` to
-      `snail-wrangler/0.2.0 (+https://github.com/SnailEngineering/...)` — MusicBrainz will later
-      *require* a contactable UA, so get the shape right now — the version comes from
-      `package.json` so it can never drift
-
-**Done when:** app launches on Electron 44, tests pass, an existing install's cache survives the rename.
-✅ **Done.** 155 tests pass (147 baseline + 8 new). The real install's `settings.json`, `session.json`
-and `metadata-cache.json` were copied into `~/Library/Application Support/snail-wrangler/` on first
-launch, with the old directory untouched, and the second launch correctly did nothing.
-
----
-
-## Phase 1 — SQLite foundation
-
-*No user-visible change. Audiobooks stays the only media type. The tests are the net.*
-
-- [x] `src/main/db/index.js` — `open(dbPath)`, returns a connection with pragmas set:
-      `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`
-  - [x] Takes an explicit path; **must not `require('electron')`** so tests can open a temp DB
-        without the `Module._load` stub the existing tests use
-- [x] `src/main/db/migrations/` — ordered array of SQL strings, applied inside a transaction and
-      tracked with `PRAGMA user_version`. Migration 001 = the full schema in Appendix A, plus two
-      columns it needed to keep behaviour identical — see the note under Appendix A
-- [x] Repository modules, one per table group, all taking the db handle:
-  - [x] `db/repo/settings.js` — global key/value
-  - [x] `db/repo/libraries.js`
-  - [x] `db/repo/scans.js`
-  - [x] `db/repo/items.js` — including the batched write path
-  - [x] `db/repo/cache.js` — replaces `metadata-cache.js`
-  - [x] `db/repo/moves.js` — mirrors `moves.log`
-- [x] **Rewrite the enrichment write path.** The flush timer, `pendingWrites` map, `FLUSH_INTERVAL_MS`
-      and `FLUSH_MAX_PENDING` in `ipc.js` all exist to work around whole-file rewrites. Replace with a
-      prepared `UPDATE` inside a transaction every N items. Delete the workaround and its comments
-- [x] **The cache moves into the DB entirely** — `metadata-cache.json` is imported and retired.
-      `AUTOSAVE_EVERY` and the `unsaved` counter in `metadata-cache.js` go with it: they exist only
-      because a write meant rewriting all 717 KB, roughly forty times over a cold scan. Each
-      `set` becomes one indexed upsert, and a scan wraps its writes in a transaction
-- [x] **Namespace the cache.** `(provider, key_type, key)` composite key. `key_type` is `'id'` or
-      `'search'`. Preserve current semantics exactly:
-  - [x] 90-day staleness, stale *hits* served with `stale: true`, stale *misses* re-fetched
-  - [x] `region_unavailable` never cached as a permanent negative
-- [x] **Store relative paths, not absolute.** `item.rel_path` only; absolute paths are derived from
-      `library.root_path` at use. Today's session stores absolute paths, so remounting the NAS at a
-      different point invalidates a scan. Fix it while the schema is being written
-- [x] Tests:
-  - [x] Migrations apply from empty and are idempotent
-  - [x] JSON import produces the expected row counts from a fixture
-  - [x] Cache: an audiobook `search` key and a music `search` key with identical text don't collide
-  - [x] Port `metadata-cache.test.js` onto the new repo, keeping every staleness assertion — every
-        staleness case survives verbatim. Four cases did not: they asserted the autosave threshold,
-        the pending-write counter and the explicit `save()` flush, all of which describe the
-        whole-file-rewrite workaround this phase deletes. One case replaces them: a write is
-        readable from a reopened database immediately
-- [x] Delete `src/main/store.js` and `src/main/metadata-cache.js` once nothing imports them
-      (`atomic.js` stays — `moves.log` and any remaining JSON still want atomic writes)
-
-### First-run migration from the JSON files
-
-Runs once, on the first launch that finds no migration marker. **Guard on an explicit
-`app_setting` marker written in the same transaction as the import** — not on "the database has
-never been initialized". Those come apart: a crash or a quit partway through the import leaves an
-initialized DB with half the data and no way to retry. A marker written with the rows means a
-failed import rolls back whole and runs again next launch.
-
-Measured against the real install (1,097 books, 2.4 MB of JSON) before planning any of this:
-
-- [x] `settings.json` → one `library` row (media_type `audiobooks`, root from `libraryPath`,
-      `options.region`) + global settings
-- [x] `metadata-cache.json` → `metadata_cache` rows. 988 `byAsin` entries as
-      `('audnexus','id',asin)`, 911 `bySearch` as `('audnexus','search',"title|author")`.
-      **Carry `fetchedAt` across verbatim** — re-stamping them with the import time would silently
-      reset the 90-day staleness clock and make three-month-old records look fresh
-- [x] `session.json` → one `scan` row plus its `item`, `issue` and `skipped` rows, and
-      `approvedPaths` → `item.approved`. This is the expensive thing in the file: classifications,
-      issues, diffs and proposals for 1,097 items, which is a ~16-minute rebuild if discarded
-- [x] **Hand-edited items** (`edited: true`) — the one thing in `session.json` that exists nowhere
-      else. Import `metadata` onto the item with `edited = 1`, and **never into `metadata_cache`.**
-      A hand edit is a per-item override that deliberately disagrees with the API record; writing it
-      to the shared cache would overwrite a correct upstream answer. The live example:
-
-      cache  → "Lux", series "Texas Reckoners series", position 1   (from Audible)
-      edit   → "Lux", series "Reckoners",              position 4   (hand-corrected)
-
-- [x] **Backfill any ASIN in `session.json` that isn't already in `metadata_cache`**, stamped with
-      `session.scannedAt` rather than the import time. Today this recovers **zero** rows — the cache
-      is write-through, so every hit including search-resolved ones lands in `byAsin` at the moment
-      it resolves, and all 1,053 books with metadata are already covered. It is worth including
-      anyway because it costs about fifteen lines and covers the one state a user can reach with a
-      single button: **Clear cache leaves `session.json` holding the only copy of those lookups**
-- [x] Rename the source files to `*.migrated` afterwards — copy semantics, never delete
-- [x] Take a `db.backup()` snapshot before the import runs — written to `snail-wrangler.db.pre-import`
-- [x] Tests: fixture-driven import producing expected row counts; a hand-edited item lands on the
-      item and not in the cache; `fetchedAt` is preserved, not reset; an import that throws
-      partway leaves no marker and no rows
-
-**Done when:** the app behaves identically, all state lives in SQLite, an existing install migrates
-silently on first launch, tests still pass.
-✅ **Done.** 212 tests pass. The real install imported on first launch: 1 library, 1,097 items, 2
-skipped, 1 hand edit, 988 cache ids and 911 search keys — the numbers this plan predicted, with zero
-backfilled, as predicted. Every field of all 1,097 books was diffed against the original
-`session.json` and is identical. Scan → enrich → approve → execute → history → undo, and the edit
-drawer's preview and rebuild, were each driven end to end against a scratch library.
+- **Phase 0 — Rename and re-platform.** Electron 33 → 44 (Node 24.18.1, `node:sqlite` with FTS5 and
+  json1). Everything is Snail Wrangler except the GitHub repo, which is a Phase 10 job. An
+  `abs-organizer` install's userData is copied across on first launch by
+  `src/main/user-data-migration.js`, guarded by a marker *file* — that copy has to happen before the
+  database is opened, so its marker cannot live inside it.
+- **Phase 1 — SQLite foundation.** All state in `snail-wrangler.db`. `src/main/db/` holds the
+  wrapper, the migrations and one repo per table group; `src/main/db/import-json.js` folds an
+  existing install's three JSON files in once, guarded by an `app_setting` marker written in the
+  same transaction as the rows. `src/main/session.js` composes the legacy session object the
+  renderer still expects — **Phase 2 is what replaces it.** Verified against the real install:
+  1,097 items, every field identical to the original `session.json`.
 
 ---
 
@@ -204,7 +87,7 @@ drawer's preview and rebuild, were each driven end to end against a scratch libr
 - [ ] `settings:get`/`settings:set` split into **global** (theme, concurrency) and **per-library**
       (root path, region, provider credentials, layout template)
 - [ ] Scans are per library. Scanning Music must not disturb an Audiobooks scan in progress or at rest
-- [ ] Keep the last N scans per library (N = 3), prune older ones on scan completion
+- [ ] Keep the last **3** scans per library, pruned on scan completion *(confirmed with the user)*
 - [ ] Approvals carry across rescans by `rel_path`; preflight still re-validates that the proposal is
       unchanged, so a carried-over approval can never execute a stale proposal
 - [ ] **Move counting and filtering into SQL.** The renderer stops holding the whole library:
@@ -593,13 +476,13 @@ out of it; expect it to end up a thin dispatcher over the repos and the registry
 
 Not blocking; worth answering before the phase that needs them.
 
-1. ~~**Repo rename?**~~ **Answered:** rename everything locally now; leave the GitHub rename until
-   the end. `homepage` and `repository` keep pointing at `abs-organizer` until Phase 10. *(Phase 0)*
-2. **Display names per library** — the mock shows type names ("Music", "Movies"). Should two movie
+1. **Display names per library** — the mock shows type names ("Music", "Movies"). Should two movie
    libraries be distinguishable ("Movies", "Kids Movies")? The schema supports it; the question is
    whether the add-library flow asks. *(Phase 3 — plan assumes yes, prefilled with the type name)*
-3. **Plex vs Jellyfin** — one organizer with a layout preset each, or separate library kinds? *(Plan
+2. **Plex vs Jellyfin** — one organizer with a layout preset each, or separate library kinds? *(Plan
    assumes one organizer, preset per library. Phase 5.)*
-4. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
+3. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
    which is more typing but keeps libraries self-contained. Easy to change.)*
-5. **Retention** — how many past scans to keep per library. *(Plan assumes 3.)*
+
+Answered questions are removed as their phase reaches them and the answer goes wherever it is acted
+on. So far: the repo rename moved to Phase 10, and scan retention is three per library.
