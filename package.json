@@ -1,7 +1,7 @@
 {
-  "name": "abs-organizer",
+  "name": "snail-wrangler",
   "version": "0.1.0",
-  "description": "Scan an AudioBookshelf library and reorganize its folder structure",
+  "description": "Organize self-hosted Audiobooks, Movies, TV and Music libraries — see every proposed move before anything touches disk",
   "main": "src/main/index.js",
   "engines": {
     "node": ">=22"
@@ -36,8 +36,8 @@
     "url": "https://github.com/SnailEngineering/abs-organizer.git"
   },
   "build": {
-    "appId": "com.snailengineering.abs-organizer",
-    "productName": "ABS Organizer",
+    "appId": "com.snailengineering.snail-wrangler",
+    "productName": "Snail Wrangler",
     "copyright": "Copyright © 2026 Snail",
     "files": [
       "src/**/*",
