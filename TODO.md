@@ -126,31 +126,52 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   already needed, instead of two special cases. The audnexus proposal tests and
   `test/structure.test.js` pass untouched.
 
+- **Phase 6 — Movies.** The first genuine second type. `src/main/media/movies/` holds a TMDB
+  provider, a folder-name parser, classifications, issues, filters and three layout presets; the
+  scanner, diff, preflight, executor, journal and undo took it unchanged. Two heuristics carry the
+  parser: a four-digit number is a year only inside film history (1888 to a few years out), which is
+  the only thing that tells "Blade Runner 2049" from "Inception 2010" without asking a provider; and
+  a trailing `-CAPS` is a release group only with no year to split on, written in capitals, and with
+  more than one word surviving it — "Alien - Covenant", "Spider-Man" and "X-MEN" all have the shape
+  of "x264-SPARKS". The year does the work an author does for audiobooks: agreeing is a strong
+  signal, one year out is a festival release rather than a disagreement, and further out halves the
+  score, because an exact title with a wrong year is what a remake looks like.
+
+  Three deviations from the plan as written, each because the code said so once it existed:
+
+  - **`no_folder` is reported, not proposed.** A film loose in a flat library has no folder to move;
+    giving it one means moving a *file*, which Phase 7 gates and movies does not declare. So the
+    scanner gained `strayFiles` — asked of every folder it walks through, the library root included
+    — and loose films are reported with a reason instead of becoming items with proposals that
+    preflight would have to refuse. `no_folder` becomes a real classification in Phase 7.
+  - **`wrong_title` is an issue, not a classification**, like `wrong_author` for audiobooks:
+    classification answers from the name and depth alone, and anything metadata disagrees with is a
+    layer above it.
+  - **The layout presets write their punctuation inside the braces** — `{title}{ ({year})}` rather
+    than `{title} ({year})` — so a film with no year gets no stranded "()". Every preset carries the
+    edition too, because a library holding two cuts of one film would otherwise propose one folder
+    for both and have preflight refuse the pair.
+
+  Two blind spots in the shared diff surfaced only because a second type has a different shape, and
+  both were fixed in the core rather than worked around: `location` (a move no path role accounts
+  for — a movie has one role, so a film on a genre shelf compared as identical to one at the root)
+  and `name` (a rename no parsed part accounts for — a parser reads past what it discards, so
+  "Inception.2010.1080p.BluRay.x264-SPARKS" and "Inception (2010)" come apart into the same title
+  and year). Both also caught cases audiobooks could never report: a book nested in an extra folder
+  no role names, and a folder differing from its proposal only in spacing. Whether being renamed
+  outright is structural is the type's call — release noise is what a film library needs tidying of,
+  a book's reworded title is taste.
+
+  Phase 4 claimed the review screen was type-driven; this is where the half that wasn't showed up.
+  A type now also declares `card` (what fills the three slots, and what to show without a cover),
+  `editFields` (the drawer's form, down to the shape of a valid value and which field another
+  depends on), `searchWith`, `dupeFields` and `searchFields` — all field names, never values.
+  Nothing changed for audiobooks. Verified by running it: the home card, the filter tabs, the item
+  cards, the path diff and the edit drawer all render a movie library without a line of movie
+  vocabulary in any of them.
 
 
----
 
-## Phase 6 — Movies (folder-per-movie)
-
-*First real second type. Chosen because it keeps the folder-only invariant intact.*
-
-- [ ] TMDB provider under `src/main/media/movies/`
-  - [ ] API key in per-library settings; `needsCredentials: true` drives the home card's
-        "not configured" state
-  - [ ] Rate limiting through the existing `rateLimiter`; cache under provider `tmdb`
-  - [ ] Search by title + year, fetch by id, normalize to the common metadata shape
-- [ ] Folder-name parser: title, year, and the noise to strip — resolution, source, codec, release
-      group, edition tags (`Extended`, `Director's Cut`, `Final Cut`)
-- [ ] `detectItem`: a folder holding video files is a movie. Video extension set; ignore sample files
-      and extras subfolders (`Behind The Scenes`, `Featurettes`, …) rather than treating them as movies
-- [ ] Classifications: `clean`, `missing_year`, `wrong_title`, `edition_in_title`, `duplicate`,
-      `no_folder` *(flat file — detected and reported now, fixable in Phase 7)*, `anomaly`
-- [ ] Templates: `{title} ({year})` and `{title} ({year}) {imdb-{imdbId}}` presets for Plex/Jellyfin
-- [ ] Duplicate detection keyed on TMDB id, with the same keep-one-copy flow audiobooks uses
-- [ ] Tests: parser against a corpus of real-world folder names, classification, proposal building
-
-**Done when:** a movie library scans, proposes, previews and executes, reusing the diff, preflight,
-executor, journal and undo unchanged.
 
 ---
 

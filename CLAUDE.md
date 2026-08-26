@@ -26,12 +26,26 @@ deliberately and the phase order carries real dependencies.
 | Type | Provider | Status |
 |---|---|---|
 | Audiobooks | [Audnexus](https://api.audnex.us) (the API AudioBookshelf uses internally) | shipping |
-| Movies | TMDB | planned |
+| Movies | TMDB | shipping |
 | TV | TMDB / TVDB | planned |
 | Music | file tags + MusicBrainz | planned |
 
 Each type owns its own folder-name parsing, provider client, classifications and layout templates.
 The scanner, diff, preflight, executor, move journal and undo are shared and media-agnostic.
+
+The shared diff compares a path by the roles a type declares, plus two components the core owns for
+what those roles leave unsaid — and both exist because a movie has one role where an audiobook has
+three:
+
+- **`location`** — it is somewhere else and no path role explains it. A film on a genre shelf would
+  otherwise compare as identical to the same film at the library root.
+- **`name`** — the folder is called something else and no parsed part of the name explains it. A
+  parser reads past exactly what it discards, so `Inception.2010.1080p.BluRay.x264-SPARKS` and
+  `Inception (2010)` come apart into the same title and year.
+
+Each is suppressed when a role or a parsed part already accounts for it, so nothing is reported
+twice. Whether `name` is structural is the type's call: release noise is what a film library needs
+tidying of, while a book's reworded title is a matter of taste.
 
 `src/main/media/` is the registry — one directory per type, and the core requires nothing under any
 of them. A type has two halves:
@@ -44,6 +58,11 @@ of them. A type has two halves:
   `filters` (SQL fragments over the `item` table), its layout `templates` and `tokens`, and a parser
   and comparer for the item folder's own name. Only a `ready` type has these. `mediaTypes.ready(id)`
   is the single place the app says "that type cannot do this yet".
+- **What the review screen shows:** `card` (which metadata fills the title, the pill and the byline,
+  and what to draw without a cover), `editFields` (the edit drawer's form, including the shape of a
+  valid value and which field another depends on), `searchWith`, `dupeFields` (what identifies one
+  item when no provider id is known) and `searchFields`. All of it names fields, never values, which
+  is why the same card renders a book and a film.
 
 Adding a media type means adding a directory and one line in `media/index.js`.
 
@@ -149,6 +168,36 @@ FreetheDarknessKingsDarkTidingsBook1
 Brent Weeks/Shadow's Edge [B002V8DLIM]   ← should be in Night Angel series
 ```
 **Fix**: Audnexus lookup reveals series membership; propose moving into series subfolder.
+
+## Movies: target directory structure
+
+```
+Movie Title (Year)/
+Movie Title (Year) {edition-Director's Cut}/
+Movie Title (Year) {imdb-tt1234567}/      ← the id preset
+```
+
+Films sit directly under the library root — one path role, which is why a film on a genre shelf is
+reported as a move the roles cannot name. Rules:
+
+- **Year**: from TMDB's release date. It is what a media server matches on, so a folder without one
+  is structurally ambiguous — three films are called "The Mummy"
+- **Edition**: the *folder's*, not the provider's. TMDB holds one record per film and a library may
+  hold two cuts of it; without the edition in the name both propose the same destination
+- **Extras** (`Featurettes`, `Behind The Scenes`, `Deleted Scenes`, …), samples and trailers are not
+  films. A ripped disc (`VIDEO_TS`, `BDMV`) has no video file of its own and the folder above it is
+  the film
+- **Loose files** are reported, never proposed: giving a flat film a folder means moving a file,
+  which is `capabilities.renamesFiles` and Phase 7's. The scanner asks each type for `strayFiles`
+
+## TMDB API
+
+Base URL: `https://api.themoviedb.org/3`, key in the query string, per library.
+
+- `GET /search/movie?query={title}&primary_release_year={year}` — a year-qualified search that finds
+  nothing is retried without the year: the year in a folder name is often the thing that is wrong
+- `GET /movie/{id}?append_to_response=credits` — the IMDb id and the director, which a search result
+  does not carry. Cached under the id, so later scans pay for it once
 
 ## Audnexus API
 
