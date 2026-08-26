@@ -2,7 +2,10 @@ const https = require('https')
 
 const DEFAULT_TIMEOUT_MS = 15000
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024
-const USER_AGENT = 'abs-organizer/0.1.0'
+// Providers increasingly want a contactable User-Agent — MusicBrainz outright
+// requires one — so identify the app and where to complain about it.
+const { version } = require('../../package.json')
+const USER_AGENT = `snail-wrangler/${version} (+https://github.com/SnailEngineering/abs-organizer)`
 
 // Three-state JSON GET: { data } for a hit, { notFound: true } for a clean
 // 404, { error } for network / parse / HTTP errors. Callers use this to tell

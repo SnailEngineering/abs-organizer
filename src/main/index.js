@@ -2,6 +2,7 @@ const { app, BrowserWindow, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
 const metadataCache = require('./metadata-cache')
+const { migrateLegacyUserData } = require('./user-data-migration')
 
 const isDev = !app.isPackaged
 const DEV_ORIGIN = 'http://localhost:5173'
@@ -91,6 +92,12 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Before anything reads settings or the cache: if this install used to be
+  // ABS Organizer, bring its data across to the renamed directory.
+  const migration = migrateLegacyUserData(app.getPath('userData'))
+  if (migration.copied?.length) console.log(`[userdata] copied from ${migration.source}: ${migration.copied.join(', ')}`)
+  if (migration.failed?.length) console.warn('[userdata] migration incomplete, will retry next launch:', migration.failed)
+
   applySecurityPolicy()
   const win = createWindow()
   registerHandlers(win)
