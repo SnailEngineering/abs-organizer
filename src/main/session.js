@@ -4,6 +4,8 @@ const settingsRepo = require('./db/repo/settings')
 const librariesRepo = require('./db/repo/libraries')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
+const cacheRepo = require('./db/repo/cache')
+const mediaTypes = require('./media/types')
 
 // Library and scan state, and the translation between a database row and the
 // object shape the renderer works in.
@@ -74,7 +76,7 @@ function ensureLibrary(db, rootPath, { mediaType = MEDIA_TYPE, name, options } =
   const existing = librariesRepo.byRoot(db, rootPath, mediaType)
   const library = existing ?? librariesRepo.ensure(db, {
     mediaType,
-    name: name ?? 'Audiobooks',
+    name: name ?? mediaTypes.get(mediaType)?.label ?? mediaType,
     rootPath,
     options: { region: DEFAULT_REGION, ...options },
   })
@@ -100,6 +102,97 @@ function listLibraries(db) {
 function libraryOr(db, libraryId) {
   if (libraryId == null) return activeLibrary(db)
   return describeLibrary(librariesRepo.get(db, libraryId))
+}
+
+// --- the home screen -----------------------------------------------------
+
+// A media type as the renderer sees it. Everything here is presentational
+// except `status`, which is what makes a type the app cannot organise yet
+// render as a "coming soon" card instead of being hardcoded out of the list.
+function describeType(type) {
+  if (!type) return null
+  const { id, label, kind, service, status, unit, metric, icon, credentials } = type
+  return { id, label, kind, service, status, unit, metric, icon, credentials }
+}
+
+function mediaTypeList() {
+  return mediaTypes.list().map(describeType)
+}
+
+// The fourth card metric, which differs per type. Only a type whose phase has
+// landed can answer one; the rest report null and the card shows a dash rather
+// than a confident zero.
+function extraMetric(db, type) {
+  if (type?.metric?.id === 'cachedLookups') return cacheRepo.count(db, type.provider)
+  return null
+}
+
+// One card per library, ready to render.
+//
+// `isScanning` is asked rather than read from the database: a scan in flight
+// lives in the main process's enrichment map, so a crash mid-scan cannot leave
+// a library claiming to be scanning forever.
+function libraryCards(db, { isScanning = () => false } = {}) {
+  return librariesRepo.list(db).map(row => {
+    const library = describeLibrary(row)
+    const type = mediaTypes.get(library.mediaType)
+    const { scan, items, issues } = librariesRepo.overview(db, library.id)
+    return {
+      ...library,
+      type: describeType(type),
+      scanId: scan?.id ?? null,
+      metrics: {
+        items,
+        issues,
+        lastScannedAt: scan?.finishedAt ?? scan?.startedAt ?? null,
+        extra: extraMetric(db, type),
+      },
+      missingCredentials: mediaTypes.missingCredentials(type, library).map(c => c.id),
+      state: mediaTypes.libraryState({ type, library, scan, issues, scanning: isScanning(library.id) }),
+    }
+  })
+}
+
+// Deliberately not `ensureLibrary`. The add-library flow has been handed a
+// media type and a name and means to create something; `ensure` exists so that
+// re-scanning a known root does not fork a second library out of it. Pointing
+// the flow at a root that already has a library of that type opens it instead
+// of creating a duplicate — the caller is told which happened so it can say so.
+function addLibrary(db, { mediaType, rootPath, name, options = {} } = {}) {
+  const type = mediaTypes.get(mediaType)
+  if (!type) throw new Error(`unknown media type: ${mediaType}`)
+
+  const existing = librariesRepo.byRoot(db, rootPath, mediaType)
+  if (existing) {
+    setActive(db, existing.id)
+    return { library: describeLibrary(existing), created: false }
+  }
+
+  const id = librariesRepo.create(db, {
+    mediaType,
+    rootPath,
+    name: String(name ?? '').trim() || type.label,
+    options,
+  })
+  setActive(db, id)
+  return { library: describeLibrary(librariesRepo.get(db, id)), created: true }
+}
+
+// Removing a library takes its scans, items and issues with it — the foreign
+// keys cascade — and never touches a file on disk. `moves.log` stays where it
+// is, next to the library, which is the whole reason the log lives there and
+// not in here; the `move_batch` mirror keeps its rows with a null library.
+function removeLibrary(db, libraryId) {
+  const library = librariesRepo.get(db, libraryId)
+  if (!library) return false
+
+  librariesRepo.remove(db, libraryId)
+  if (settingsRepo.get(db, ACTIVE_LIBRARY) === libraryId) {
+    const next = librariesRepo.list(db)[0]
+    if (next) setActive(db, next.id)
+    else settingsRepo.remove(db, ACTIVE_LIBRARY)
+  }
+  return true
 }
 
 // --- scans ---------------------------------------------------------------
@@ -226,6 +319,7 @@ function relativeWithin(root, absolute) {
 module.exports = {
   globalSettings, saveGlobalSettings,
   activeLibrary, setActive, ensureLibrary, updateLibrary, listLibraries, libraryOr,
+  mediaTypeList, libraryCards, addLibrary, removeLibrary,
   currentScan, describeScan, clearScans, scanSummary,
   toBook, toRecord, relativeWithin,
   DEFAULT_LIBRARY_PATH, DEFAULT_REGION, MEDIA_TYPE, ACTIVE_LIBRARY,

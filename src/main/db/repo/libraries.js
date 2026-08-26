@@ -72,8 +72,40 @@ function update(db, id, patch) {
   return get(db, id)
 }
 
+// Everything a home-screen card says about a library that has to be counted,
+// in one query. The home screen renders every library at once, so this is the
+// number of round trips per card — it should stay at one.
+//
+// `issues` counts *items* with at least one issue, not issues, which is what
+// the review screen's "Needs attention" tab counts too.
+function overview(db, libraryId) {
+  const r = db.prepare(`
+    SELECT s.id, s.started_at, s.finished_at, s.status,
+           (SELECT count(*) FROM item WHERE item.scan_id = s.id) AS items,
+           (SELECT count(*) FROM item
+             WHERE item.scan_id = s.id
+               AND EXISTS (SELECT 1 FROM issue WHERE issue.item_id = item.id)) AS issues
+    FROM scan s
+    WHERE s.library_id = ?
+    ORDER BY s.started_at DESC, s.id DESC
+    LIMIT 1
+  `).get(libraryId)
+
+  if (!r) return { scan: null, items: 0, issues: 0 }
+  return {
+    scan: {
+      id: r.id,
+      startedAt: r.started_at,
+      finishedAt: r.finished_at,
+      status: r.status,
+    },
+    items: r.items,
+    issues: r.issues,
+  }
+}
+
 function remove(db, id) {
   db.prepare('DELETE FROM library WHERE id = ?').run(id)
 }
 
-module.exports = { create, get, byRoot, list, ensure, update, remove }
+module.exports = { create, get, byRoot, list, ensure, update, overview, remove }

@@ -107,13 +107,13 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   - [ ] "Add another library" affordance at the end of the list
 - [ ] **Add-library flow:** pick media type → pick root folder → name it → optional provider config.
       Validate the folder exists and is readable; warn (don't block) if it's already a library root
-- [ ] Library card metrics come from one aggregate query per library. Decided set, matching the mock:
+- [x] Library card metrics come from one aggregate query per library. Decided set, matching the mock:
       **item count, issue count, last scanned, and one type-specific metric** (cached lookups for
       audiobooks, duplicates for movies, episodes for TV, albums for music)
-- [ ] Card states: `never scanned`, `scanning`, `needs attention`, `clean`, and
+- [x] Card states: `never scanned`, `scanning`, `needs attention`, `clean`, and
       **`not configured`** (e.g. Movies with no TMDB key) — the last one matters, TMDB won't work
       without user input
-- [ ] Media types not yet implemented render as **coming soon** cards, driven by a `status` field on
+- [x] Media types not yet implemented render as **coming soon** cards, driven by a `status` field on
       the registry entry rather than hardcoded
 - [ ] Library settings screen: rename, change root, change layout template, provider credentials,
       clear cache, remove library (never touches files on disk — say so in the UI)

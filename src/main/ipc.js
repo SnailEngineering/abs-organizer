@@ -14,6 +14,7 @@ const { diffLocation, parseBookFolder } = require('./structure')
 const { compact } = require('./match')
 const { findDuplicates } = require('../shared/duplicates.mjs')
 const { backgroundFor } = require('../shared/theme.mjs')
+const mediaTypes = require('./media/types')
 const cacheRepo = require('./db/repo/cache')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
@@ -65,11 +66,71 @@ function registerHandlers(win, db) {
     return settings
   })
 
+  ipcMain.handle('media:types', () => session.mediaTypeList())
+
   ipcMain.handle('libraries:list', () => session.listLibraries(db))
   ipcMain.handle('libraries:active', () => session.activeLibrary(db))
+
+  // The home screen, in one call: every library with the numbers its card
+  // shows. A scan in flight is known here and nowhere else, so the state pill
+  // has to be told about it rather than reading it back out of the database.
+  ipcMain.handle('libraries:cards', () =>
+    session.libraryCards(db, { isScanning: id => enrichments.has(id) }))
+
   ipcMain.handle('libraries:ensure', (_, { rootPath, mediaType, options } = {}) =>
     session.ensureLibrary(db, rootPath, { mediaType, options }))
   ipcMain.handle('libraries:update', (_, libraryId, patch) => session.updateLibrary(db, libraryId, patch))
+  ipcMain.handle('libraries:set-active', (_, libraryId) => {
+    session.setActive(db, libraryId)
+    return session.activeLibrary(db)
+  })
+
+  // What the add-library flow needs to know about a folder before it will
+  // accept it. A root that is already a library is reported, never refused:
+  // two media types can legitimately share one, and pointing the flow at a
+  // root it already has opens that library instead of forking a second.
+  function inspectRoot(rootPath, mediaType) {
+    const target = String(rootPath ?? '').trim()
+    if (!target) return { ok: false, reason: 'Choose a folder.' }
+
+    try {
+      if (!fs.statSync(target).isDirectory()) {
+        return { ok: false, reason: 'That path is a file, not a folder.' }
+      }
+      fs.accessSync(target, fs.constants.R_OK)
+    } catch (err) {
+      return {
+        ok: false,
+        reason: err.code === 'ENOENT'
+          ? "That folder doesn't exist — if it lives on a NAS, check it is mounted."
+          : `That folder can't be read (${err.code}).`,
+      }
+    }
+
+    const sharing = session.listLibraries(db).filter(l => l.rootPath === target)
+    const same = sharing.find(l => l.mediaType === mediaType) ?? null
+    return {
+      ok: true,
+      existing: same,
+      alsoHere: sharing.filter(l => l.mediaType !== mediaType),
+    }
+  }
+
+  ipcMain.handle('libraries:inspect-root', (_, rootPath, mediaType) => inspectRoot(rootPath, mediaType))
+
+  ipcMain.handle('libraries:add', (_, { mediaType, rootPath, name, options } = {}) => {
+    const check = inspectRoot(rootPath, mediaType)
+    if (!check.ok) throw new Error(check.reason)
+    return session.addLibrary(db, { mediaType, rootPath: String(rootPath).trim(), name, options })
+  })
+
+  // Never touches a file on disk. The confirmation in the UI says so, and this
+  // is where that promise has to hold.
+  ipcMain.handle('libraries:remove', (_, libraryId) => {
+    const run = enrichments.get(libraryId)
+    if (run) run.cancelled = true
+    return session.removeLibrary(db, libraryId)
+  })
 
   ipcMain.handle('dialog:open-folder', async () => {
     const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
@@ -277,6 +338,12 @@ function registerHandlers(win, db) {
   ipcMain.handle('library:scan', async (_, libraryId) => {
     const library = session.libraryOr(db, libraryId)
     if (!library) throw new Error('no library to scan')
+    // A type whose phase has not landed has no scanner to run. The home screen
+    // renders it as "coming soon" and offers no Scan button; this is the guard
+    // behind that, so a stale renderer cannot start something that isn't there.
+    if (!mediaTypes.isReady(library.mediaType)) {
+      throw new Error(`${mediaTypes.get(library.mediaType)?.label ?? library.mediaType} libraries aren't supported yet`)
+    }
 
     // Only this library's lookups are stopped — another library's scan is none
     // of this one's business.
@@ -646,8 +713,16 @@ function registerHandlers(win, db) {
 
   // --- cache ---------------------------------------------------------------
 
-  ipcMain.handle('cache:stats', () => cacheRepo.stats(db, PROVIDER))
-  ipcMain.handle('cache:clear', () => { cacheRepo.clear(db, PROVIDER); return true })
+  // The cache is namespaced by provider, and which provider a library uses is
+  // a property of its media type — so clearing one library's cache leaves
+  // another type's lookups alone.
+  const providerFor = libraryId => {
+    const library = session.libraryOr(db, libraryId)
+    return mediaTypes.get(library?.mediaType)?.provider ?? PROVIDER
+  }
+
+  ipcMain.handle('cache:stats', (_, libraryId) => cacheRepo.stats(db, providerFor(libraryId)))
+  ipcMain.handle('cache:clear', (_, libraryId) => { cacheRepo.clear(db, providerFor(libraryId)); return true })
 
   // --- history -------------------------------------------------------------
 

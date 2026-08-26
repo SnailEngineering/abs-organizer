@@ -18,8 +18,19 @@ contextBridge.exposeInMainWorld('electron', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: patch => ipcRenderer.invoke('settings:set', patch),
 
+  // What kinds of library exist at all, and which of them the app can actually
+  // organise yet — the home screen's "coming soon" cards read `status` here.
+  getMediaTypes: () => ipcRenderer.invoke('media:types'),
+
   listLibraries: () => ipcRenderer.invoke('libraries:list'),
   getActiveLibrary: () => ipcRenderer.invoke('libraries:active'),
+  setActiveLibrary: libraryId => ipcRenderer.invoke('libraries:set-active', libraryId),
+  // The home screen in one call: every library with its card's numbers.
+  getLibraryCards: () => ipcRenderer.invoke('libraries:cards'),
+  inspectRoot: (rootPath, mediaType) => ipcRenderer.invoke('libraries:inspect-root', rootPath, mediaType),
+  addLibrary: options => ipcRenderer.invoke('libraries:add', options),
+  // Forgets the library. Never touches a file on disk.
+  removeLibrary: libraryId => ipcRenderer.invoke('libraries:remove', libraryId),
   ensureLibrary: options => ipcRenderer.invoke('libraries:ensure', options),
   updateLibrary: (libraryId, patch) => ipcRenderer.invoke('libraries:update', libraryId, patch),
 
@@ -48,8 +59,8 @@ contextBridge.exposeInMainWorld('electron', {
 
   exportPlan: (scanId, options) => ipcRenderer.invoke('plan:export', { scanId, ...options }),
 
-  getCacheStats: () => ipcRenderer.invoke('cache:stats'),
-  clearCache: () => ipcRenderer.invoke('cache:clear'),
+  getCacheStats: libraryId => ipcRenderer.invoke('cache:stats', libraryId),
+  clearCache: libraryId => ipcRenderer.invoke('cache:clear', libraryId),
 
   listHistory: libraryId => ipcRenderer.invoke('history:list', libraryId),
   planUndo: (libraryId, batchId) => ipcRenderer.invoke('history:plan-undo', libraryId, batchId),

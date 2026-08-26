@@ -283,3 +283,159 @@ test('session: a book round-trips back into a record unchanged', () => {
   assert.equal(itemsRepo.getByRelPath(db, scanId, 'Books/Warbreaker [B003EZYDBO]').libraryId, library.id)
   db.close()
 })
+
+// --- the home screen -----------------------------------------------------
+
+test('session: a library with no scan yet still gets a card', () => {
+  const db = fresh()
+  session.addLibrary(db, { mediaType: 'audiobooks', rootPath: ROOT, name: 'Audiobooks' })
+
+  const [card] = session.libraryCards(db)
+  assert.equal(card.name, 'Audiobooks')
+  assert.equal(card.type.id, 'audiobooks')
+  assert.equal(card.scanId, null)
+  assert.deepEqual(
+    { items: card.metrics.items, issues: card.metrics.issues, lastScannedAt: card.metrics.lastScannedAt },
+    { items: 0, issues: 0, lastScannedAt: null }
+  )
+  assert.equal(card.state.id, 'never_scanned')
+  db.close()
+})
+
+test('session: a card counts items and the items that have something wrong', () => {
+  const db = fresh()
+  const { scanId } = seeded(db, [
+    item('Brandon Sanderson/Warbreaker [B003EZYDBO]'),
+    item('Books/Galaxy in Flames [B076B516QM]', {
+      issues: [{ code: 'flat_books', severity: 'error', label: 'No author folder' }],
+    }),
+    item('Books/Know No Fear [B076B2VQQH]', {
+      // Two issues on one item is still one item needing attention — the card
+      // counts books to look at, not problems.
+      issues: [
+        { code: 'flat_books', severity: 'error', label: 'No author folder' },
+        { code: 'missing_asin', severity: 'warning', label: 'No ASIN' },
+      ],
+    }),
+  ])
+  scansRepo.update(db, scanId, { status: 'done', finishedAt: '2026-08-26T19:19:00.000Z' })
+
+  const [card] = session.libraryCards(db)
+  assert.equal(card.scanId, scanId)
+  assert.equal(card.metrics.items, 3)
+  assert.equal(card.metrics.issues, 2)
+  assert.equal(card.metrics.lastScannedAt, '2026-08-26T19:19:00.000Z')
+  assert.equal(card.state.id, 'needs_attention')
+  db.close()
+})
+
+test('session: the card reads the newest scan, not the first', () => {
+  const db = fresh()
+  const { library } = seeded(db, [item('Old/Book')])
+  const newer = scansRepo.start(db, library.id, { startedAt: '2026-08-26T20:00:00.000Z', status: 'done' })
+  itemsRepo.insertMany(db, {
+    libraryId: library.id,
+    scanId: newer,
+    items: [item('New/One'), item('New/Two')],
+  })
+
+  const [card] = session.libraryCards(db)
+  assert.equal(card.scanId, newer)
+  assert.equal(card.metrics.items, 2)
+  db.close()
+})
+
+test('session: a scan in flight is asked for, not read back out of the row', () => {
+  // A crash mid-scan leaves the row saying `enriching` forever; the truthful
+  // answer lives in the main process, so the card takes it as an argument.
+  const db = fresh()
+  const { library } = seeded(db, [item('Author/Book')])
+
+  assert.equal(session.libraryCards(db)[0].state.id, 'clean')
+  assert.equal(session.libraryCards(db, { isScanning: id => id === library.id })[0].state.id, 'scanning')
+  db.close()
+})
+
+test('session: the fourth metric is the type-specific one, and only when it can be answered', () => {
+  const db = fresh()
+  seeded(db, [item('Author/Book')])
+  cacheRepo.forProvider(db, 'audnexus').setById('B003EZYDBO', { metadata: { asin: 'B003EZYDBO' } })
+
+  const [card] = session.libraryCards(db)
+  assert.equal(card.type.metric.id, 'cachedLookups')
+  assert.equal(card.metrics.extra, 1)
+
+  // Movies counts duplicates, which nothing computes yet — a dash beats a
+  // confident zero.
+  session.addLibrary(db, { mediaType: 'movies', rootPath: '/Volumes/CoyoteLake/Movies' })
+  const movies = session.libraryCards(db).find(c => c.type.id === 'movies')
+  assert.equal(movies.metrics.extra, null)
+  assert.equal(movies.state.id, 'coming_soon')
+  db.close()
+})
+
+test('session: adding a library that is already there opens it instead of forking one', () => {
+  const db = fresh()
+  const first = session.addLibrary(db, { mediaType: 'audiobooks', rootPath: ROOT, name: 'Audiobooks' })
+  assert.equal(first.created, true)
+
+  const again = session.addLibrary(db, { mediaType: 'audiobooks', rootPath: ROOT, name: 'Something else' })
+  assert.equal(again.created, false)
+  assert.equal(again.library.id, first.library.id)
+  assert.equal(again.library.name, 'Audiobooks', 'the existing library keeps its name')
+  assert.equal(session.listLibraries(db).length, 1)
+  db.close()
+})
+
+test('session: one root can hold two libraries of different types', () => {
+  const db = fresh()
+  const shared = '/Volumes/CoyoteLake/Media'
+  session.addLibrary(db, { mediaType: 'movies', rootPath: shared })
+  const tv = session.addLibrary(db, { mediaType: 'tv', rootPath: shared })
+
+  assert.equal(tv.created, true)
+  assert.equal(session.listLibraries(db).length, 2)
+  db.close()
+})
+
+test('session: a library with no name given is named after its type', () => {
+  const db = fresh()
+  const { library } = session.addLibrary(db, { mediaType: 'music', rootPath: '/Volumes/CoyoteLake/Music', name: '  ' })
+  assert.equal(library.name, 'Music')
+  db.close()
+})
+
+test('session: an unknown media type is refused rather than stored', () => {
+  const db = fresh()
+  assert.throws(() => session.addLibrary(db, { mediaType: 'vhs', rootPath: '/tmp/vhs' }), /unknown media type/)
+  assert.equal(session.listLibraries(db).length, 0)
+  db.close()
+})
+
+test('session: removing a library takes its scan with it and hands over the active slot', () => {
+  const db = fresh()
+  const { library, scanId } = seeded(db, [item('Author/Book')])
+  const other = session.addLibrary(db, { mediaType: 'movies', rootPath: '/Volumes/CoyoteLake/Movies' })
+  session.setActive(db, library.id)
+
+  assert.equal(session.removeLibrary(db, library.id), true)
+  assert.equal(librariesRepo.get(db, library.id), null)
+  assert.equal(scansRepo.get(db, scanId), null, 'the scan cascades')
+  assert.equal(session.activeLibrary(db).id, other.library.id, 'something else becomes active')
+  assert.equal(session.removeLibrary(db, library.id), false, 'removing it again is a no-op')
+  db.close()
+})
+
+test('session: removing the last library leaves no active one pointing at nothing', () => {
+  const db = fresh()
+  const { library } = seeded(db, [item('Author/Book')])
+  session.removeLibrary(db, library.id)
+  assert.equal(session.activeLibrary(db), null)
+  db.close()
+})
+
+test('session: the media type list is what the add flow chooses from', () => {
+  const types = session.mediaTypeList()
+  assert.deepEqual(types.map(t => t.id), ['audiobooks', 'movies', 'tv', 'music'])
+  assert.equal(types.filter(t => t.status === 'ready').length, 1)
+})
