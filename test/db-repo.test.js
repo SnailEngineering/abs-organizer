@@ -377,3 +377,118 @@ test('moves: an undo settles moves it never planned', () => {
   assert.equal(batch.counts.undone, 1)
   db.close()
 })
+
+// --- bulk selection, retention and carry-over ----------------------------
+
+const fixable = (relPath, extra = {}) => item(relPath, {
+  proposedRelPath: `Fixed/${relPath.split('/').pop()}`,
+  diff: { changed: true, structural: true },
+  structural: true,
+  confidence: 1,
+  pending: false,
+  ...extra,
+})
+
+test('items: bulk approve takes everything offerable under the current filter', () => {
+  const db = fresh()
+  const { library, scanId } = seed(db)
+  items.insertMany(db, {
+    libraryId: library.id,
+    scanId,
+    items: [
+      fixable('A/One'),
+      fixable('A/Two'),
+      item('A/Clean', { pending: false }),                                   // nothing to fix
+      fixable('A/Unsure', { confidence: 0.6 }),
+      fixable('A/Retitle', { structural: false, cosmetic: true, diff: { changed: true, title: true } }),
+    ],
+  })
+
+  assert.deepEqual(items.actionCounts(db, scanId, { filter: 'all' }), { fixable: 4, safe: 2, unselectedSafe: 2 })
+
+  assert.equal(items.approveMatching(db, scanId, { filter: 'all', mode: 'safe' }), 2)
+  assert.deepEqual(items.listApproved(db, scanId), ['A/One', 'A/Two'], 'only the near-certain structural fixes')
+
+  assert.equal(items.approveMatching(db, scanId, { filter: 'all', mode: 'fixable' }), 2, 'the two already approved are not re-counted')
+  assert.equal(items.approvedCount(db, scanId), 4)
+  assert.deepEqual(items.actionCounts(db, scanId, { filter: 'all' }).unselectedSafe, 0)
+  db.close()
+})
+
+test('items: a duplicate copy stood down is never swept up by a bulk approve', () => {
+  const db = fresh()
+  const { library, scanId } = seed(db)
+  items.insertMany(db, { libraryId: library.id, scanId, items: [fixable('A/Keeper'), fixable('B/Other Copy')] })
+
+  items.approveMatching(db, scanId, { filter: 'all', mode: 'fixable', exclude: ['B/Other Copy'] })
+
+  assert.deepEqual(items.listApproved(db, scanId), ['A/Keeper'])
+  db.close()
+})
+
+test('items: clearing the selection only clears what the filter shows', () => {
+  const db = fresh()
+  const { library, scanId } = seed(db)
+  items.insertMany(db, {
+    libraryId: library.id,
+    scanId,
+    items: [
+      fixable('A/Structural', { issues: [{ code: 'needs_number', severity: 'warning', label: 'n' }] }),
+      fixable('A/Cosmetic', { structural: false, cosmetic: true, diff: { changed: true, title: true } }),
+    ],
+  })
+  items.approveMatching(db, scanId, { filter: 'all', mode: 'fixable' })
+  assert.equal(items.approvedCount(db, scanId), 2)
+
+  items.approveMatching(db, scanId, { filter: 'needs_number', mode: 'clear' })
+
+  assert.deepEqual(items.listApproved(db, scanId), ['A/Cosmetic'], 'the other filter keeps its selection')
+  db.close()
+})
+
+test('items: approvals carry across a rescan by relative path', () => {
+  const db = fresh()
+  const { library } = seed(db)
+  const first = scans.start(db, library.id)
+  items.insertMany(db, { libraryId: library.id, scanId: first, items: [fixable('A/One'), fixable('A/Two')] })
+  items.setApproved(db, first, ['A/One'])
+
+  const second = scans.start(db, library.id)
+  items.insertMany(db, { libraryId: library.id, scanId: second, items: [fixable('A/One'), fixable('A/Three')] })
+  assert.equal(items.carryApprovals(db, first, second), 1)
+
+  assert.deepEqual(items.listApproved(db, second), ['A/One'])
+  assert.deepEqual(items.listApproved(db, first), ['A/One'], 'the old scan is left as it was')
+  db.close()
+})
+
+test('scans: pruning keeps the newest three and takes the rest of the rows with it', () => {
+  const db = fresh()
+  const lib = libraries.ensure(db, { mediaType: 'audiobooks', name: 'L', rootPath: '/lib' })
+  const ids = []
+  for (let i = 1; i <= 5; i++) {
+    const id = scans.start(db, lib.id, { startedAt: `2026-0${i}-01T00:00:00.000Z` })
+    items.insertMany(db, { libraryId: lib.id, scanId: id, items: [item('A/B')] })
+    ids.push(id)
+  }
+
+  assert.equal(scans.prune(db, lib.id, 3), 2)
+
+  assert.deepEqual(scans.listForLibrary(db, lib.id).map(s => s.id), [ids[4], ids[3], ids[2]])
+  assert.equal(db.prepare('SELECT count(*) AS n FROM item').get().n, 3, 'the dropped scans took their items with them')
+  db.close()
+})
+
+test('scans: pruning one library leaves another library\'s history alone', () => {
+  const db = fresh()
+  const books = libraries.ensure(db, { mediaType: 'audiobooks', name: 'B', rootPath: '/books' })
+  const music = libraries.ensure(db, { mediaType: 'music', name: 'M', rootPath: '/music' })
+  for (let i = 1; i <= 4; i++) scans.start(db, books.id, { startedAt: `2026-0${i}-01T00:00:00.000Z` })
+  for (let i = 1; i <= 4; i++) scans.start(db, music.id, { startedAt: `2026-0${i}-01T00:00:00.000Z` })
+
+  scans.prune(db, books.id, 3)
+
+  assert.equal(scans.listForLibrary(db, books.id).length, 3)
+  assert.equal(scans.listForLibrary(db, music.id).length, 4)
+  db.close()
+})

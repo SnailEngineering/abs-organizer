@@ -38,7 +38,7 @@ function validate(fields) {
   return errors
 }
 
-export default function EditDrawer({ book, onClose, onApplied }) {
+export default function EditDrawer({ book, libraryId, scanId, onClose, onApplied }) {
   const [fields, setFields] = useState(() => initialFields(book))
   const [baseline] = useState(() => initialFields(book))
 
@@ -73,7 +73,7 @@ export default function EditDrawer({ book, onClose, onApplied }) {
     let cancelled = false
     const t = setTimeout(async () => {
       setPreviewing(true)
-      const result = await window.electron.previewProposal(book.path, fields)
+      const result = await window.electron.previewProposal(scanId, book.path, fields)
       if (cancelled) return
       setPreviewing(false)
       if (result?.proposedPath) setPreview(result.proposedPath)
@@ -95,7 +95,7 @@ export default function EditDrawer({ book, onClose, onApplied }) {
     setSearching(true)
     setSearchError(null)
     const q = searchQuery.trim() || fields.title
-    const res = await window.electron.searchAudnexus(q, fields.author || null)
+    const res = await window.electron.searchAudnexus(libraryId, q, fields.author || null)
     setSearching(false)
     setSearchError(res.error)
     setSearchResults(res.results)
@@ -114,7 +114,7 @@ export default function EditDrawer({ book, onClose, onApplied }) {
   async function handleApply() {
     if (hasErrors) return
     setSaving(true)
-    const updated = await window.electron.rebuildProposal(book.path, fields)
+    const updated = await window.electron.rebuildProposal(scanId, book.path, fields)
     setSaving(false)
     onApplied?.(updated)
     onClose()

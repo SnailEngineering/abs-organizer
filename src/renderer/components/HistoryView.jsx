@@ -9,7 +9,7 @@ function formatTimestamp(iso) {
   })
 }
 
-export default function HistoryView({ onBack }) {
+export default function HistoryView({ libraryId, onBack }) {
   const [batches, setBatches] = useState(null)
   const [busy, setBusy] = useState(null) // batchId currently being undone
   const [result, setResult] = useState(null)
@@ -17,13 +17,13 @@ export default function HistoryView({ onBack }) {
   useEffect(() => { reload() }, [])
 
   async function reload() {
-    const b = await window.electron.listHistory()
+    const b = await window.electron.listHistory(libraryId)
     setBatches(b)
   }
 
   async function handleUndo(batchId) {
     setBusy(batchId)
-    const out = await window.electron.undoBatch(batchId)
+    const out = await window.electron.undoBatch(libraryId, batchId)
     setBusy(null)
     setResult({ batchId, undone: out.filter(r => r.status === 'undone').length, total: out.length })
     await reload()

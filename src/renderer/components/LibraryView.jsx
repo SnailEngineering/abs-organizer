@@ -1,209 +1,255 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react'
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import BookCard from './BookCard'
 import EditDrawer from './EditDrawer'
 import useListNavigation from './useListNavigation'
 import FilterBar from './FilterBar'
-import { findDuplicates, duplicateInfoFor } from '../../shared/duplicates.mjs'
+import { duplicateInfoFor } from '../../shared/duplicates.mjs'
 
-const FILTERS = [
-  { id: 'issues', label: 'Needs attention',
-    help: 'Everything with something wrong. The default working list.' },
-  { id: 'all', label: 'All',
-    help: 'Every book found, including the ones already filed correctly.' },
-  { id: 'location', label: 'Wrong location',
-    help: 'Would end up in a different author or series folder. The broadest placement filter.' },
-  { id: 'missing_asin', label: 'Missing ASIN',
-    help: 'No Audible ID in the folder name, though one was found for the book.' },
-  { id: 'wrong_author', label: 'Wrong author',
-    help: "The author folder doesn't match the book's first credited author." },
-  { id: 'multi_author', label: 'Multi-author path',
-    help: 'Folder names two or more authors. The target layout files under the first.' },
-  { id: 'needs_number', label: 'Missing series #',
-    help: 'Part of a series, but the folder carries no position number.' },
-  { id: 'wrong_number', label: 'Wrong series #',
-    help: 'The position in the folder name disagrees with the series.' },
-  { id: 'root_level_series_book', label: 'Belongs in series',
-    help: 'Sits directly under the author but belongs inside a series folder.' },
-  { id: 'bad_structure', label: 'Bad structure',
-    help: 'Old _ep# exports, books outside any author folder, names with no word breaks, and folders nested too deep.' },
-  { id: 'duplicate', label: 'Duplicate',
-    help: 'The same book found in more than one place. Pick which copy to keep.' },
-  { id: 'no_match', label: 'No match found',
-    help: 'Nothing on Audible matched confidently, so there is no proposal. Use Edit to search by hand.' },
-  { id: 'title_differs', label: 'Title differs',
-    help: "Correctly filed, but the folder title differs from Audible's. Never bulk-selected." },
-  { id: 'number_style', label: 'Number style',
-    help: 'Right position, different formatting — 1 versus 01, or [01] versus 01 -.' },
-  { id: 'pending', label: 'Still looking up',
-    help: 'Metadata lookup has not reached these yet.' },
-]
+// The review list.
+//
+// Nothing here holds the library any more. The filters, their counts, the
+// duplicate groups and the selection all live in SQL; this asks for a page at
+// a time and for the counts that label the tabs. Bulk actions are sent as
+// "everything matching this filter" rather than as a list of books, so
+// approving eight hundred fixes is one statement instead of eight hundred
+// records making a round trip.
 
-const BAD_STRUCTURE = new Set(['ep_export', 'flat_books', 'anomaly', 'deep_nesting'])
-
-// A fix is "safe" when the book was identified by an exact Audible ID
-// round-trip or a near-certain title match. These are the ones worth offering
-// as a one-click bulk selection; anything less certain deserves a look.
-const SAFE_CONFIDENCE = 0.9
-
-// Bulk selection covers structural fixes only. A title rename is a matter of
-// taste even when the identification is certain, so it is always a deliberate
-// per-book choice.
-function isSafeFix(book) {
-  return book.structural && !!book.proposedPath && (book.confidence ?? 0) >= SAFE_CONFIDENCE
-}
-
-function matchFilter(book, id) {
-  if (id === 'all') return true
-  if (id === 'issues') return book.issues?.length > 0
-  // "Wrong location" is the question the other structural filters only answer
-  // in pieces: whichever underlying issue caused it, would this book end up in
-  // a different directory? The diff already knows.
-  if (id === 'location') return !!(book.diff?.author || book.diff?.series)
-  // Split apart because they are different decisions. Restyling "1 -" to
-  // "01 -" is a convention choice across a whole series; changing a title is a
-  // judgement about one book. Bundling them meant approving one to get the
-  // other.
-  if (id === 'title_differs') return !!book.cosmetic && !!book.diff?.title
-  if (id === 'number_style') return !!book.cosmetic && !book.diff?.title && !!book.diff?.padding
-  if (id === 'pending') return !!book.pending
-  if (id === 'no_match') return !book.pending && !book.metadata
-  if (id === 'bad_structure') return book.issues?.some(i => BAD_STRUCTURE.has(i.code))
-  return book.issues?.some(i => i.code === id)
-}
-
-function searchText(book) {
-  const m = book.metadata
-  return [
-    book.relativePath,
-    book.folderName,
-    m?.title,
-    m?.seriesName,
-    ...(m?.authors ?? []),
-  ].filter(Boolean).join(' ').toLowerCase()
-}
+const PAGE_SIZE = 60
+const REFRESH_DEBOUNCE_MS = 400
 
 export default function LibraryView({
-  books, approved, onApproveChange, onExecute, onRescan, onBack,
-  onBookUpdated, scanning, skipped, scanInfo, enrichProgress, onStopEnriching, error,
+  libraryId, scanId, total, skipped, scanInfo, scanning, error,
+  enrichProgress, onRescan, onBack, onExecute, onStopEnriching,
 }) {
-  // Open on what needs attention. Landing on "All" buries the handful of
-  // problems among thousands of correctly-filed books.
-  const [activeFilter, setActiveFilter] = useState(
-    () => (books.some(b => b.issues?.length > 0) ? 'issues' : 'all')
-  )
+  const [filters, setFilters] = useState([])
+  const [counts, setCounts] = useState({})
+  const [activeFilter, setActiveFilter] = useState(null)
   const [query, setQuery] = useState('')
-  const [editingPath, setEditingPath] = useState(null)
+  const [search, setSearch] = useState('')
+  const [window_, setWindow] = useState({ offset: 0, items: [], total: 0 })
+  const [actions, setActions] = useState({ fixable: 0, safe: 0, unselectedSafe: 0, approved: 0 })
+  const [groups, setGroups] = useState(new Map())
   const [keepChoices, setKeepChoices] = useState(() => new Map())
+  const [editingPath, setEditingPath] = useState(null)
   const [exported, setExported] = useState(null)
   const searchRef = useRef(null)
-  const editingBook = books.find(b => b.path === editingPath) ?? null
-
-  const counts = useMemo(() => {
-    const c = Object.fromEntries(FILTERS.map(f => [f.id, 0]))
-    c.all = books.length
-    for (const b of books) {
-      if (b.issues?.length > 0) c.issues++
-      if (b.pending) c.pending++
-      else if (!b.metadata) c.no_match++
-      if (b.diff?.author || b.diff?.series) c.location++
-      if (b.cosmetic && b.diff?.title) c.title_differs++
-      if (b.cosmetic && !b.diff?.title && b.diff?.padding) c.number_style++
-      let countedBadStructure = false
-      for (const issue of (b.issues ?? [])) {
-        if (BAD_STRUCTURE.has(issue.code)) {
-          if (!countedBadStructure) { c.bad_structure++; countedBadStructure = true }
-        } else if (c[issue.code] !== undefined) {
-          c[issue.code]++
-        }
-      }
-    }
-    return c
-  }, [books])
-
-  const duplicateGroups = useMemo(() => findDuplicates(books), [books])
+  const refreshTimer = useRef(null)
+  const loadingMore = useRef(false)
+  // The window as it stands right now, for the callbacks that extend it —
+  // reading it from state would close over whichever value they were built
+  // with, and appending to a stale window loses pages.
+  const windowRef = useRef(window_)
+  useEffect(() => { windowRef.current = window_ }, [window_])
 
   // Only the copy the user is keeping may be acted on; the rest would race it
   // to the same destination.
   const suppressed = useMemo(() => {
     const out = new Set()
-    for (const group of duplicateGroups.values()) {
+    for (const group of groups.values()) {
       const keep = keepChoices.get(group.key) ?? group.suggested
       for (const b of group.books) if (b.path !== keep) out.add(b.path)
     }
     return out
-  }, [duplicateGroups, keepChoices])
+  }, [groups, keepChoices])
 
-  function chooseKeeper(key, bookPath) {
-    setKeepChoices(prev => {
-      const next = new Map(prev)
-      next.set(key, bookPath)
-      return next
-    })
-    // Standing a copy down must also unselect it, or a stale approval sails
-    // through into the batch.
-    const group = duplicateGroups.get(key)
-    if (group) {
-      const nextApproved = new Set(approved)
-      for (const b of group.books) if (b.path !== bookPath) nextApproved.delete(b.path)
-      onApproveChange(nextApproved)
+  const excluded = useMemo(() => [...suppressed], [suppressed])
+
+  const loadDuplicates = useCallback(async () => {
+    const list = await window.electron.getDuplicates(scanId)
+    setGroups(new Map(list.map(g => [g.key, g])))
+  }, [scanId])
+
+  const loadCounts = useCallback(async () => {
+    setCounts(await window.electron.getCounts(scanId))
+  }, [scanId])
+
+  const loadActions = useCallback(async (filter, q, exclude) => {
+    setActions(await window.electron.getActionCounts(scanId, { filter, query: q, exclude }))
+  }, [scanId])
+
+  const loadPage = useCallback(async (filter, q, offset) => {
+    const page = await window.electron.getPage(scanId, { filter, query: q, limit: PAGE_SIZE, offset })
+    setWindow({ offset: page.offset, items: page.items, total: page.total })
+  }, [scanId])
+
+  // Filters and the opening view. Landing on "All" buries the handful of
+  // problems among thousands of correctly-filed books, so open on what needs
+  // attention when there is anything.
+  useEffect(() => {
+    let cancelled = false
+    async function boot() {
+      const [list, c] = await Promise.all([
+        window.electron.getFilters(),
+        window.electron.getCounts(scanId),
+      ])
+      if (cancelled) return
+      setFilters(list)
+      setCounts(c)
+      setActiveFilter(prev => prev ?? (c.issues > 0 ? 'issues' : 'all'))
+      loadDuplicates()
     }
-  }
+    boot()
+    return () => { cancelled = true }
+  }, [scanId, loadDuplicates])
 
-  const canFix = useMemo(
-    () => book => book.changed && !!book.proposedPath && !suppressed.has(book.path),
+  // Typing shouldn't fire a query per keystroke.
+  useEffect(() => {
+    const id = setTimeout(() => setSearch(query.trim()), 200)
+    return () => clearTimeout(id)
+  }, [query])
+
+  // A new filter or search is a new list: back to the first page.
+  useEffect(() => {
+    if (!activeFilter) return
+    loadPage(activeFilter, search, 0)
+  }, [activeFilter, search, scanId, loadPage])
+
+  // The bulk-action counts also move when a duplicate is stood down, which
+  // does not change the list itself.
+  useEffect(() => {
+    if (!activeFilter) return
+    loadActions(activeFilter, search, excluded)
+  }, [activeFilter, search, excluded, loadActions])
+
+  // Enrichment streams results in behind the list. Patch the card if it is on
+  // screen, and refresh the counts on a debounce — they move constantly during
+  // a first scan and re-querying per book would be pointless.
+  useEffect(() => {
+    const offBook = window.electron.onMetadataBook(({ scanId: id, book }) => {
+      if (id !== scanId) return
+      setWindow(w => {
+        const at = w.items.findIndex(b => b.path === book.path)
+        if (at < 0) return w
+        const items = [...w.items]
+        items[at] = { ...items[at], ...book }
+        return { ...w, items }
+      })
+      clearTimeout(refreshTimer.current)
+      refreshTimer.current = setTimeout(() => {
+        loadCounts()
+        loadActions(activeFilter, search, excluded)
+      }, REFRESH_DEBOUNCE_MS)
+    })
+    const offDone = window.electron.onMetadataDone(({ scanId: id }) => {
+      if (id !== scanId) return
+      clearTimeout(refreshTimer.current)
+      loadCounts()
+      loadDuplicates()
+      if (activeFilter) {
+        loadPage(activeFilter, search, 0)
+        loadActions(activeFilter, search, excluded)
+      }
+    })
+    return () => {
+      offBook()
+      offDone()
+      clearTimeout(refreshTimer.current)
+    }
+  }, [scanId, activeFilter, search, excluded, loadCounts, loadActions, loadPage, loadDuplicates])
+
+  const canFix = useCallback(
+    book => book.changed && !!book.proposedPath && !suppressed.has(book.path),
     [suppressed]
   )
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const byFilter = books.filter(b => matchFilter(b, activeFilter))
-    if (!q) return byFilter
-    return byFilter.filter(b => searchText(b).includes(q))
-  }, [books, activeFilter, query])
-
-  const visibleFixable = filtered.filter(canFix)
-  const visibleSafe = filtered.filter(b => canFix(b) && isSafeFix(b))
-  const unselectedSafe = visibleSafe.filter(b => !approved.has(b.path))
-
-  function toggle(bookPath) {
-    const next = new Set(approved)
-    next.has(bookPath) ? next.delete(bookPath) : next.add(bookPath)
-    onApproveChange(next)
-  }
-
-  const { cursor, setCursor, visibleCount, containerRef, sentinelRef, hasMore, grow } =
-    useListNavigation({
-      items: filtered,
-      onApprove: book => { if (canFix(book)) toggle(book.path) },
-      onEdit: book => { if (!book.pending) setEditingPath(book.path) },
-      onSearchFocus: () => searchRef.current?.focus(),
+  // Re-read the window that is currently on screen, keeping its size and
+  // position, rather than snapping the user back to the first page.
+  const reloadWindow = useCallback(async () => {
+    const w = windowRef.current
+    const page = await window.electron.getPage(scanId, {
+      filter: activeFilter, query: search,
+      limit: Math.max(w.items.length, PAGE_SIZE), offset: w.offset,
     })
+    setWindow({ offset: page.offset, items: page.items, total: page.total })
+  }, [scanId, activeFilter, search])
 
-  function selectSafe() {
-    const next = new Set(approved)
-    visibleSafe.forEach(b => next.add(b.path))
-    onApproveChange(next)
+  async function refresh({ page = true } = {}) {
+    await Promise.all([
+      loadCounts(),
+      loadActions(activeFilter, search, excluded),
+      page ? reloadWindow() : Promise.resolve(),
+    ])
   }
 
-  function approveVisible() {
-    const next = new Set(approved)
-    visibleFixable.forEach(b => next.add(b.path))
-    onApproveChange(next)
+  async function toggle(book) {
+    const next = !book.approved
+    // Optimistic: the card responds now, the count catches up.
+    setWindow(w => ({
+      ...w,
+      items: w.items.map(b => (b.path === book.path ? { ...b, approved: next } : b)),
+    }))
+    await window.electron.approveItem(scanId, book.path, next)
+    loadActions(activeFilter, search, excluded)
+  }
+
+  async function bulk(mode) {
+    await window.electron.approveMatching(scanId, { filter: activeFilter, query: search, exclude: excluded, mode })
+    await refresh()
+  }
+
+  async function chooseKeeper(key, bookPath) {
+    setKeepChoices(prev => new Map(prev).set(key, bookPath))
+    // Standing a copy down must also unselect it, or a stale approval sails
+    // through into the batch.
+    const group = groups.get(key)
+    if (!group) return
+    await Promise.all(
+      group.books
+        .filter(b => b.path !== bookPath)
+        .map(b => window.electron.approveItem(scanId, b.path, false))
+    )
+    await refresh()
   }
 
   async function exportPlan() {
-    const selected = filtered.filter(b => approved.has(b.path) && canFix(b))
-    const res = await window.electron.exportPlan(selected.length > 0 ? selected : visibleFixable)
+    const res = await window.electron.exportPlan(scanId, {
+      filter: activeFilter, query: search, exclude: excluded,
+    })
     if (res?.saved) setExported(`Saved ${res.count} rows to ${res.filePath}`)
   }
 
-  function skipVisible() {
-    const next = new Set(approved)
-    filtered.forEach(b => next.delete(b.path))
-    onApproveChange(next)
-  }
+  const loadMore = useCallback(async () => {
+    const w = windowRef.current
+    if (loadingMore.current || w.offset + w.items.length >= w.total) return
+    loadingMore.current = true
+    try {
+      const page = await window.electron.getPage(scanId, {
+        filter: activeFilter, query: search,
+        limit: PAGE_SIZE, offset: w.offset + w.items.length,
+      })
+      setWindow(prev => (
+        // Only append if the window is still the one that asked.
+        prev.offset === w.offset && prev.items.length === w.items.length
+          ? { ...prev, items: [...prev.items, ...page.items], total: page.total }
+          : prev
+      ))
+    } finally {
+      loadingMore.current = false
+    }
+  }, [scanId, activeFilter, search])
 
-  const issueCount = counts.issues
+  const jumpToStart = useCallback(() => loadPage(activeFilter, search, 0), [loadPage, activeFilter, search])
+  const jumpToEnd = useCallback(
+    () => loadPage(activeFilter, search, Math.max(0, window_.total - PAGE_SIZE)),
+    [loadPage, activeFilter, search, window_.total]
+  )
+
+  const { cursor, setCursor, containerRef, sentinelRef, hasMore, loaded } = useListNavigation({
+    items: window_.items,
+    total: window_.total,
+    offset: window_.offset,
+    onLoadMore: loadMore,
+    onJumpToStart: jumpToStart,
+    onJumpToEnd: jumpToEnd,
+    onApprove: book => { if (canFix(book)) toggle(book) },
+    onEdit: book => { if (!book.pending) setEditingPath(book.path) },
+    onSearchFocus: () => searchRef.current?.focus(),
+    resetKey: `${activeFilter}|${search}|${scanId}`,
+  })
+
+  const editingBook = window_.items.find(b => b.path === editingPath) ?? null
+  const issueCount = counts.issues ?? 0
+  const visible = filters.filter(f => (counts[f.id] ?? 0) > 0 || f.id === activeFilter || f.id === 'all')
 
   return (
     <div className="library-view">
@@ -211,10 +257,10 @@ export default function LibraryView({
         <div className="library-title-row">
           <button className="back-btn" onClick={onBack} title="Back to library config" aria-label="Back">←</button>
           <div>
-            <div className="library-stats">{books.length.toLocaleString()} books</div>
+            <div className="library-stats">{(total ?? 0).toLocaleString()} books</div>
             <div className="library-sub-stats">
               {issueCount > 0 ? `${issueCount} need attention · ` : 'Nothing needs attention · '}
-              {approved.size} selected
+              {actions.approved} selected
               {skipped?.length > 0 && ` · ${skipped.length} folder${skipped.length !== 1 ? 's' : ''} skipped`}
             </div>
           </div>
@@ -230,14 +276,14 @@ export default function LibraryView({
             aria-label="Search books"
           />
           <button onClick={onRescan} disabled={scanning}>{scanning ? 'Scanning…' : 'Re-scan'}</button>
-          <button onClick={selectSafe} disabled={unselectedSafe.length === 0}>
-            Select safe fixes{unselectedSafe.length > 0 ? ` (${unselectedSafe.length})` : ''}
+          <button onClick={() => bulk('safe')} disabled={actions.unselectedSafe === 0}>
+            Select safe fixes{actions.unselectedSafe > 0 ? ` (${actions.unselectedSafe})` : ''}
           </button>
-          <button onClick={approveVisible} disabled={visibleFixable.length === 0}>Approve all visible</button>
-          <button onClick={skipVisible}>Clear visible</button>
-          <button onClick={exportPlan} disabled={visibleFixable.length === 0}>Export plan</button>
-          <button className="primary" onClick={onExecute} disabled={approved.size === 0}>
-            Fix {approved.size} item{approved.size !== 1 ? 's' : ''}
+          <button onClick={() => bulk('fixable')} disabled={actions.fixable === 0}>Approve all visible</button>
+          <button onClick={() => bulk('clear')}>Clear visible</button>
+          <button onClick={exportPlan} disabled={actions.fixable === 0}>Export plan</button>
+          <button className="primary" onClick={onExecute} disabled={actions.approved === 0}>
+            Fix {actions.approved} item{actions.approved !== 1 ? 's' : ''}
           </button>
         </div>
       </div>
@@ -277,39 +323,39 @@ export default function LibraryView({
       {error && <p className="error-msg library-error">{error}</p>}
 
       <FilterBar
-        filters={FILTERS.filter(f => counts[f.id] > 0 || f.id === activeFilter || f.id === 'all')}
+        filters={visible}
         counts={counts}
         active={activeFilter}
         onChange={setActiveFilter}
       />
 
       <div className="book-list" ref={containerRef}>
-        {filtered.length === 0 && (
+        {window_.total === 0 && (
           <p className="list-empty">
-            {query
-              ? <>Nothing matches “{query}”. <button className="link-btn" onClick={() => setQuery('')}>Clear search</button></>
+            {search
+              ? <>Nothing matches “{search}”. <button className="link-btn" onClick={() => setQuery('')}>Clear search</button></>
               : <>Nothing in this filter. <button className="link-btn" onClick={() => setActiveFilter('all')}>Show all books</button></>}
           </p>
         )}
-        {filtered.slice(0, visibleCount).map((book, i) => (
+        {window_.items.map((book, i) => (
           <BookCard
             key={book.path}
             book={book}
             index={i}
             focused={cursor === i}
-            approved={approved.has(book.path)}
+            approved={!!book.approved}
             fixable={canFix(book)}
-            duplicate={duplicateInfoFor(book, duplicateGroups, keepChoices)}
+            duplicate={duplicateInfoFor(book, groups, keepChoices)}
             onChooseKeeper={chooseKeeper}
-            onToggle={() => toggle(book.path)}
+            onToggle={() => toggle(book)}
             onFocus={() => setCursor(i)}
             onEdit={() => setEditingPath(book.path)}
           />
         ))}
         {hasMore && (
           <div className="list-more" ref={sentinelRef}>
-            <button className="link-btn" onClick={grow}>
-              Showing {visibleCount} of {filtered.length} — show more
+            <button className="link-btn" onClick={loadMore}>
+              Showing {loaded} of {window_.total} — show more
             </button>
           </div>
         )}
@@ -323,8 +369,17 @@ export default function LibraryView({
       {editingBook && (
         <EditDrawer
           book={editingBook}
+          libraryId={libraryId}
+          scanId={scanId}
           onClose={() => setEditingPath(null)}
-          onApplied={updated => onBookUpdated?.(updated)}
+          onApplied={updated => {
+            if (!updated) return
+            setWindow(w => ({
+              ...w,
+              items: w.items.map(b => (b.path === updated.path ? { ...b, ...updated } : b)),
+            }))
+            refresh({ page: false })
+          }}
         />
       )}
     </div>

@@ -27,8 +27,8 @@ function formatDate(iso) {
 }
 
 export default function LibraryConfig({
-  libraryPath, region, savedSession, onScan, onResume,
-  onDiscardSession, onHistory, onRegionChange, error,
+  libraryPath, region, savedScan, savedIssues, onScan, onResume,
+  onDiscardScan, onHistory, onRegionChange, error,
 }) {
   const [inputPath, setInputPath] = useState(libraryPath || '')
   const [cacheStats, setCacheStats] = useState(null)
@@ -60,8 +60,8 @@ export default function LibraryConfig({
     await loadCacheStats()
   }
 
-  const bookCount = savedSession?.books?.length ?? 0
-  const issueCount = savedSession?.books?.filter(b => b.issues?.length > 0).length ?? 0
+  const bookCount = savedScan?.total ?? 0
+  const issueCount = savedIssues ?? 0
   const cachedTotal = cacheStats
     ? cacheStats.asinHits + cacheStats.asinMisses + cacheStats.searchHits + cacheStats.searchMisses
     : 0
@@ -102,21 +102,21 @@ export default function LibraryConfig({
         Scan Library
       </button>
 
-      {savedSession && bookCount > 0 && (
+      {savedScan && bookCount > 0 && (
         <div className="resume-card">
           <div className="resume-info">
             <span className="resume-title">
               {bookCount.toLocaleString()} books · {issueCount} with issues
             </span>
             <span className="resume-meta">
-              Last scanned {formatDate(savedSession.scannedAt)}
-              {savedSession.scan?.cancelled && ' · stopped early'}
+              Last scanned {formatDate(savedScan.scannedAt)}
+              {savedScan.scan?.cancelled && ' · stopped early'}
             </span>
-            <span className="resume-path">{savedSession.libraryPath}</span>
+            <span className="resume-path">{savedScan.libraryPath}</span>
           </div>
           <div className="resume-actions">
-            <button className="primary" onClick={() => onResume(savedSession)}>Resume</button>
-            <ConfirmButton onConfirm={onDiscardSession} confirmLabel="Confirm discard">
+            <button className="primary" onClick={() => onResume(savedScan)}>Resume</button>
+            <ConfirmButton onConfirm={onDiscardScan} confirmLabel="Confirm discard">
               Discard scan
             </ConfirmButton>
           </div>

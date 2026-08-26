@@ -1,4 +1,5 @@
 const { transaction, bool, nullable, json, parseJson } = require('../index')
+const { FILTERS, whereFor, SEARCH_TEXT, likePattern } = require('../../filters')
 
 // One row per thing the scanner found. Everything here is relative to the
 // library root — see migration 001.
@@ -208,7 +209,165 @@ function countForScan(db, scanId) {
   return db.prepare('SELECT count(*) AS n FROM item WHERE scan_id = ?').get(scanId).n
 }
 
+// --- Filtering, counting and paging -------------------------------------
+//
+// All three share one definition per filter, so a tab's count can never
+// disagree with the list clicking it produces. See src/main/filters.js.
+
+function conditions({ filter = 'all', query = '' } = {}) {
+  const clauses = [`(${whereFor(filter)})`]
+  const params = []
+  const q = String(query ?? '').trim()
+  if (q) {
+    clauses.push(`${SEARCH_TEXT} LIKE ? ESCAPE '\\'`)
+    params.push(likePattern(q))
+  }
+  return { sql: clauses.join(' AND '), params }
+}
+
+// One row: the count for every filter tab. Deliberately ignores the search
+// box, which is how the counts have always read — they say what the library
+// holds, not what the current search happens to show.
+function counts(db, scanId) {
+  const columns = FILTERS.map(f => `SUM(CASE WHEN (${f.where}) THEN 1 ELSE 0 END) AS "${f.id}"`)
+  const row = db.prepare(`SELECT ${columns.join(', ')} FROM item WHERE scan_id = ?`).get(scanId)
+  const out = {}
+  for (const f of FILTERS) out[f.id] = row?.[f.id] ?? 0
+  return out
+}
+
+// The visible slice, plus how many there are in total so the list can say
+// "showing 60 of 812" and the keyboard can jump to the end.
+function page(db, scanId, { filter = 'all', query = '', limit = 60, offset = 0 } = {}) {
+  const { sql, params } = conditions({ filter, query })
+  const total = db.prepare(`SELECT count(*) AS n FROM item WHERE scan_id = ? AND ${sql}`)
+    .get(scanId, ...params).n
+
+  const rows = db.prepare(`
+    ${SELECT} WHERE scan_id = ? AND ${sql} ORDER BY rel_path LIMIT ? OFFSET ?
+  `).all(scanId, ...params, limit, offset)
+
+  const issues = issuesFor(db, rows.map(r => r.id))
+  return { items: rows.map(r => row(r, issues.get(r.id) ?? [])), total, offset }
+}
+
+// A book is offerable when it would actually move somewhere and is not a
+// duplicate copy the user has stood down. `exclude` carries those stood-down
+// copies; there is no column for them because the choice lives in the UI.
+const FIXABLE = `COALESCE(json_extract(item.diff, '$.changed'), 0) = 1 AND item.proposed_rel_path IS NOT NULL`
+
+// A fix is "safe" when the book was identified by an exact Audible ID
+// round-trip or a near-certain title match, and the move is structural — a
+// title rename is a matter of taste even when the identification is certain.
+const SAFE_CONFIDENCE = 0.9
+const SAFE = `${FIXABLE} AND item.structural = 1 AND item.confidence >= ${SAFE_CONFIDENCE}`
+
+function excludeClause(exclude) {
+  if (!exclude?.length) return { sql: '', params: [] }
+  return {
+    sql: ` AND item.rel_path NOT IN (${exclude.map(() => '?').join(', ')})`,
+    params: exclude,
+  }
+}
+
+// What the bulk buttons need to label themselves.
+function actionCounts(db, scanId, { filter = 'all', query = '', exclude = [] } = {}) {
+  const { sql, params } = conditions({ filter, query })
+  const ex = excludeClause(exclude)
+  const row = db.prepare(`
+    SELECT
+      SUM(CASE WHEN ${FIXABLE} THEN 1 ELSE 0 END) AS fixable,
+      SUM(CASE WHEN ${SAFE} THEN 1 ELSE 0 END) AS safe,
+      SUM(CASE WHEN ${SAFE} AND item.approved = 0 THEN 1 ELSE 0 END) AS unselectedSafe
+    FROM item WHERE scan_id = ? AND ${sql}${ex.sql}
+  `).get(scanId, ...params, ...ex.params)
+  return {
+    fixable: row?.fixable ?? 0,
+    safe: row?.safe ?? 0,
+    unselectedSafe: row?.unselectedSafe ?? 0,
+  }
+}
+
+// Bulk selection, done in SQL rather than by shipping the whole filtered list
+// to the renderer and back. `mode` mirrors the three buttons: approve
+// everything offerable, approve only the near-certain structural fixes, or
+// clear the selection for what is on screen.
+const MODES = { fixable: FIXABLE, safe: SAFE }
+
+function approveMatching(db, scanId, { filter = 'all', query = '', exclude = [], mode = 'fixable' } = {}) {
+  const { sql, params } = conditions({ filter, query })
+  const ex = excludeClause(exclude)
+
+  if (mode === 'clear') {
+    const info = db.prepare(`
+      UPDATE item SET approved = 0
+      WHERE scan_id = ? AND approved = 1 AND rel_path IN (
+        SELECT rel_path FROM item WHERE scan_id = ? AND ${sql}
+      )
+    `).run(scanId, scanId, ...params)
+    return info.changes
+  }
+
+  const predicate = MODES[mode] ?? FIXABLE
+  const info = db.prepare(`
+    UPDATE item SET approved = 1
+    WHERE scan_id = ? AND approved = 0 AND rel_path IN (
+      SELECT rel_path FROM item WHERE scan_id = ? AND ${sql}${ex.sql} AND ${predicate}
+    )
+  `).run(scanId, scanId, ...params, ...ex.params)
+  return info.changes
+}
+
+function setApprovedOne(db, scanId, relPath, approved) {
+  db.prepare('UPDATE item SET approved = ? WHERE scan_id = ? AND rel_path = ?')
+    .run(bool(approved), scanId, relPath)
+}
+
+function approvedCount(db, scanId) {
+  return db.prepare('SELECT count(*) AS n FROM item WHERE scan_id = ? AND approved = 1').get(scanId).n
+}
+
+function listApprovedItems(db, scanId) {
+  const rows = db.prepare(`${SELECT} WHERE scan_id = ? AND approved = 1 ORDER BY rel_path`).all(scanId)
+  const issues = issuesFor(db, rows.map(r => r.id))
+  return rows.map(r => row(r, issues.get(r.id) ?? []))
+}
+
+// Duplicate grouping is scan-wide by nature — the second copy of a book is
+// rarely on the same page as the first — so it reads the whole scan, but only
+// the handful of columns the grouping needs, and only in the main process.
+function listForGrouping(db, scanId) {
+  return db.prepare(`
+    SELECT rel_path, name, external_id, metadata, diff, pending
+    FROM item WHERE scan_id = ? AND pending = 0 ORDER BY rel_path
+  `).all(scanId).map(r => ({
+    relPath: r.rel_path,
+    name: r.name,
+    externalId: r.external_id,
+    metadata: parseJson(r.metadata),
+    diff: parseJson(r.diff),
+    pending: !!r.pending,
+  }))
+}
+
+// A rescan re-discovers the same folders, and losing the selection every time
+// made reviewing a large library in more than one sitting impossible. Carried
+// approvals are matched on rel_path; preflight still re-checks that the
+// proposal has not changed, so one can never execute something stale.
+function carryApprovals(db, fromScanId, toScanId) {
+  const info = db.prepare(`
+    UPDATE item SET approved = 1
+    WHERE scan_id = ? AND rel_path IN (
+      SELECT rel_path FROM item WHERE scan_id = ? AND approved = 1
+    )
+  `).run(toScanId, fromScanId)
+  return info.changes
+}
+
 module.exports = {
   insertMany, enrichMany, listForScan, getByRelPath, listApproved,
   setApproved, applyEdit, relocate, countForScan,
+  counts, page, actionCounts, approveMatching, setApprovedOne,
+  approvedCount, listApprovedItems, listForGrouping, carryApprovals,
+  SAFE_CONFIDENCE,
 }

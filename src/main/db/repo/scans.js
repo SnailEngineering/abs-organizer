@@ -65,6 +65,19 @@ function remove(db, id) {
   db.prepare('DELETE FROM scan WHERE id = ?').run(id)
 }
 
+// Keep the most recent few and drop the rest, items and all (the foreign keys
+// cascade). A scan is a full copy of the library's state, so they are not free
+// — but one rescan that turns out worse than what it replaced is exactly when
+// having the previous one matters.
+function prune(db, libraryId, keep = 3) {
+  const info = db.prepare(`
+    DELETE FROM scan WHERE library_id = ? AND id NOT IN (
+      SELECT id FROM scan WHERE library_id = ? ORDER BY started_at DESC, id DESC LIMIT ?
+    )
+  `).run(libraryId, libraryId, keep)
+  return info.changes
+}
+
 function removeForLibrary(db, libraryId) {
   db.prepare('DELETE FROM scan WHERE library_id = ?').run(libraryId)
 }
@@ -83,6 +96,6 @@ function listSkipped(db, scanId) {
 }
 
 module.exports = {
-  start, get, latest, listForLibrary, update, remove, removeForLibrary,
+  start, get, latest, listForLibrary, update, remove, removeForLibrary, prune,
   addSkipped, listSkipped,
 }
