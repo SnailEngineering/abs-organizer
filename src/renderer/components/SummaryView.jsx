@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import ConfirmButton from './ConfirmButton'
 
-export default function SummaryView({ results, batchId, remainingIssues, onContinue, onBack }) {
+export default function SummaryView({ results, batchId, libraryId, remainingIssues, onContinue, onBack }) {
   const moved   = results.filter(r => r.status === 'moved')
   const skipped = results.filter(r => r.status === 'skipped')
   const failed  = results.filter(r => r.status === 'error')
@@ -11,7 +11,7 @@ export default function SummaryView({ results, batchId, remainingIssues, onConti
 
   async function handleUndo() {
     setUndoing(true)
-    const out = await window.electron.undoBatch(batchId)
+    const out = await window.electron.undoBatch(libraryId, batchId)
     setUndoResults(out)
     setUndoing(false)
   }

@@ -6,11 +6,13 @@ const classifier = require('./classifier')
 const audnexus = require('./audnexus')
 const executor = require('./executor')
 const session = require('./session')
+const filters = require('./filters')
 const { computeIssues } = require('./issues')
 const { preflight } = require('./preflight')
 const history = require('./history')
 const { diffLocation, parseBookFolder } = require('./structure')
 const { compact } = require('./match')
+const { findDuplicates } = require('../shared/duplicates.mjs')
 const cacheRepo = require('./db/repo/cache')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
@@ -21,20 +23,51 @@ const PROVIDER = 'audnexus'
 
 // How many enriched books to gather before writing them. Each write is an
 // indexed UPDATE, so the batch is only about amortising transaction overhead
-// on a warm rescan where the cache answers in microseconds — not the workaround
-// for whole-file rewrites that the old flush timer was.
+// on a warm rescan where the cache answers in microseconds.
 const WRITE_BATCH = 25
+
+// How many past scans a library keeps. A scan is a full copy of the library's
+// state; three is enough that a rescan which turns out worse than the one it
+// replaced is recoverable, and bounded enough not to matter.
+const KEEP_SCANS = 3
 
 function registerHandlers(win, db) {
   const cache = cacheRepo.forProvider(db, PROVIDER)
 
-  ipcMain.handle('settings:get', () => session.readSettings(db))
-  ipcMain.handle('settings:set', (_, settings) => { session.saveSettings(db, settings); return true })
+  // Scans are per library and run independently: starting or cancelling one
+  // must not touch another library's. Keyed by library id.
+  const enrichments = new Map()
+
+  // A scan belongs to exactly one library, and every path in it is relative to
+  // that library's root — so the root has to be looked up, never assumed.
+  function scanLibrary(scanId) {
+    const scan = scansRepo.get(db, scanId)
+    if (!scan) throw new Error(`no scan ${scanId}`)
+    const library = session.libraryOr(db, scan.libraryId)
+    if (!library) throw new Error(`scan ${scanId} has no library`)
+    return library
+  }
+
+  const toRelative = (root, paths) =>
+    (paths ?? []).map(p => session.relativeWithin(root, p)).filter(Boolean)
+
+  // --- settings and libraries ---------------------------------------------
+
+  ipcMain.handle('settings:get', () => session.globalSettings(db))
+  ipcMain.handle('settings:set', (_, patch) => session.saveGlobalSettings(db, patch))
+
+  ipcMain.handle('libraries:list', () => session.listLibraries(db))
+  ipcMain.handle('libraries:active', () => session.activeLibrary(db))
+  ipcMain.handle('libraries:ensure', (_, { rootPath, mediaType, options } = {}) =>
+    session.ensureLibrary(db, rootPath, { mediaType, options }))
+  ipcMain.handle('libraries:update', (_, libraryId, patch) => session.updateLibrary(db, libraryId, patch))
 
   ipcMain.handle('dialog:open-folder', async () => {
     const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
     return result.canceled ? null : result.filePaths[0]
   })
+
+  // --- enrichment ---------------------------------------------------------
 
   // Turn one scanned folder into a full book record: metadata lookup,
   // proposed destination, structural diff and issues.
@@ -124,74 +157,65 @@ function registerHandlers(win, db) {
     }
   }
 
-  // Metadata lookups are rate-limited to one per second, so a first scan of a
-  // large library takes tens of minutes. Blocking the whole review screen on
-  // that meant staring at a progress bar before seeing a single book.
-  // Enrichment runs behind the library: results stream in per book, and are
-  // written as they arrive so an execute mid-pass sees current proposals.
-  let enrichment = null
-
-  function flushEnrichment() {
-    if (!enrichment || enrichment.pending.length === 0) return
-    const records = enrichment.pending
-    enrichment.pending = []
+  function flush(run) {
+    if (!run || run.pending.length === 0) return
+    const records = run.pending
+    run.pending = []
     transaction(db, () => {
-      itemsRepo.enrichMany(db, enrichment.scanId, records)
-      scansRepo.update(db, enrichment.scanId, enrichment.stats())
+      itemsRepo.enrichMany(db, run.scanId, records)
+      scansRepo.update(db, run.scanId, run.stats())
     })
   }
 
-  // Refresh entries that were served stale, quietly, after the visible pass
-  // is done. The cache is updated but the current scan deliberately is not:
+  // Refresh entries that were served stale, quietly, after the visible pass is
+  // done. The cache is updated but the current scan deliberately is not:
   // changing a proposal under a user who has already approved it would trip
   // preflight's "proposal changed since scan" guard. The refreshed data is
   // there for the next scan.
-  async function refreshStale(asins, region) {
-    let refreshed = 0
+  async function refreshStale(run, asins, region) {
     for (const asin of asins) {
-      if (audnexus.isCancelled()) break
+      if (run.cancelled) break
       const res = await audnexus.fetchByAsin(asin, region)
       if (res.data) {
         cache.setById(asin, { metadata: audnexus.normalize(res.data) })
-        refreshed++
       } else if (res.notFound && res.reason !== 'region_unavailable') {
         cache.setById(asin, { metadata: null, notFound: true, reason: res.reason })
       }
       // A network error leaves the stale entry in place to be retried later.
     }
-    return refreshed
   }
 
-  async function runEnrichment(scanId, libraryPath, region, items, carriedOver) {
+  // Metadata lookups are rate-limited to one per second, so a first scan of a
+  // large library takes tens of minutes. Blocking the whole review screen on
+  // that meant staring at a progress bar before seeing a single book, so
+  // enrichment runs behind the library: results stream in per book and are
+  // written as they arrive.
+  async function runEnrichment(run, items, carriedOver) {
+    const { libraryId, scanId, libraryPath, region } = run
     let done = 0
     let apiCalls = 0
     let apiErrors = 0
     const staleAsins = new Set()
 
-    enrichment = {
-      scanId,
-      libraryPath,
-      pending: [],
-      stats: () => ({
-        analysed: done,
-        discovered: items.length,
-        apiCalls,
-        apiErrors,
-        status: audnexus.isCancelled() ? 'cancelled' : (done < items.length ? 'enriching' : 'done'),
-      }),
-    }
-
+    run.pending = []
+    run.stats = () => ({
+      analysed: done,
+      discovered: items.length,
+      apiCalls,
+      apiErrors,
+      status: run.cancelled ? 'cancelled' : (done < items.length ? 'enriching' : 'done'),
+    })
     const progress = () => ({
       analysed: done,
       discovered: items.length,
       apiCalls,
       apiErrors,
-      cancelled: audnexus.isCancelled(),
+      cancelled: run.cancelled,
       enriching: false,
     })
 
     for (const item of items) {
-      if (audnexus.isCancelled()) break
+      if (run.cancelled) break
 
       const { book, usedApi, lookupError, stale, matchScore } =
         await enrichBook(item, libraryPath, region, carriedOver)
@@ -200,32 +224,32 @@ function registerHandlers(win, db) {
       if (lookupError) apiErrors++
       if (stale && book.metadata?.asin) staleAsins.add(book.metadata.asin)
 
-      enrichment.pending.push(session.toRecord(book, { matchScore }))
-      if (enrichment.pending.length >= WRITE_BATCH) flushEnrichment()
+      run.pending.push(session.toRecord(book, { matchScore }))
+      if (run.pending.length >= WRITE_BATCH) flush(run)
 
       if (!win.isDestroyed()) {
-        win.webContents.send('metadata:book', { book, done, total: items.length })
+        win.webContents.send('metadata:book', { libraryId, scanId, book, done, total: items.length })
       }
     }
 
-    const stats = enrichment.stats()
-    flushEnrichment()
-    scansRepo.update(db, scanId, { ...stats, finishedAt: new Date().toISOString() })
-    enrichment = null
+    flush(run)
+    scansRepo.update(db, scanId, { ...run.stats(), finishedAt: new Date().toISOString() })
+    scansRepo.prune(db, libraryId, KEEP_SCANS)
+    if (enrichments.get(libraryId) === run) enrichments.delete(libraryId)
 
     if (!win.isDestroyed()) {
-      win.webContents.send('metadata:done', progress())
+      win.webContents.send('metadata:done', { libraryId, scanId, ...progress() })
     }
 
-    // Not awaited: the library is already usable and this only warms the
-    // cache for next time.
-    if (staleAsins.size > 0 && !audnexus.isCancelled()) {
-      refreshStale(staleAsins, region).catch(() => {})
+    // Not awaited: the library is already usable and this only warms the cache
+    // for next time.
+    if (staleAsins.size > 0 && !run.cancelled) {
+      refreshStale(run, staleAsins, region).catch(() => {})
     }
   }
 
-  // Metadata already resolved by the previous scan, keyed by ASIN and by
-  // relative path, so a rescan does not re-fetch a book it already knows.
+  // Metadata already resolved by a previous scan of this library, keyed by
+  // ASIN and by relative path, so a rescan does not re-fetch a known book.
   function carryOverFrom(libraryId) {
     const previous = scansRepo.latest(db, libraryId)
     const carried = new Map()
@@ -239,28 +263,35 @@ function registerHandlers(win, db) {
     return carried
   }
 
-  ipcMain.handle('library:scan', async (_, libraryPath) => {
-    audnexus.resetCancel()
-    const library = session.ensureLibrary(db, libraryPath)
+  // --- scanning -----------------------------------------------------------
+
+  ipcMain.handle('library:scan', async (_, libraryId) => {
+    const library = session.libraryOr(db, libraryId)
+    if (!library) throw new Error('no library to scan')
+
+    // Only this library's lookups are stopped — another library's scan is none
+    // of this one's business.
+    const running = enrichments.get(library.id)
+    if (running) running.cancelled = true
+
+    const libraryPath = library.rootPath
     const region = library.options?.region ?? session.DEFAULT_REGION
     const carriedOver = carryOverFrom(library.id)
+    const previous = scansRepo.latest(db, library.id)
 
-    win.webContents.send('scan:progress', { phase: 'scanning', message: 'Walking library…', progress: 0.05 })
+    audnexus.resetCancel()
+
+    const progress = (phase, message, value) =>
+      win.webContents.send('scan:progress', { libraryId: library.id, phase, message, progress: value })
+
+    progress('scanning', 'Walking library…', 0.05)
     const { books: folders, skipped } = await scanner.scan(libraryPath, {
       onProgress: ({ visited, found }) => {
-        win.webContents.send('scan:progress', {
-          phase: 'scanning',
-          message: `Walking library — ${found} book${found !== 1 ? 's' : ''} in ${visited} folders…`,
-          progress: 0.05,
-        })
+        progress('scanning', `Walking library — ${found} book${found !== 1 ? 's' : ''} in ${visited} folders…`, 0.05)
       },
     })
 
-    win.webContents.send('scan:progress', {
-      phase: 'classifying',
-      message: `Classifying ${folders.length} folders…`,
-      progress: 0.5,
-    })
+    progress('classifying', `Classifying ${folders.length} folders…`, 0.5)
     const classified = classifier.classifyAll(folders)
 
     // Every book starts as a placeholder so the library is browsable at once.
@@ -280,9 +311,6 @@ function registerHandlers(win, db) {
 
     const startedAt = new Date().toISOString()
     const scanId = transaction(db, () => {
-      // One scan per library at a time, as the single session file allowed.
-      // Phase 2 keeps the last three instead.
-      scansRepo.removeForLibrary(db, library.id)
       const id = scansRepo.start(db, library.id, {
         startedAt,
         status: books.length > 0 ? 'enriching' : 'done',
@@ -304,46 +332,119 @@ function registerHandlers(win, db) {
         })),
       })
       scansRepo.addSkipped(db, id, skipped)
+      // A selection made over a long review survives the rescan that follows
+      // it. Preflight re-checks every proposal at execute time, so a carried
+      // approval can never move something the user did not confirm.
+      if (previous) itemsRepo.carryApprovals(db, previous.id, id)
       return id
     })
 
-    const scan = session.scanSummary(scansRepo.get(db, scanId))
+    progress('done', `${books.length} books found`, 1)
 
-    win.webContents.send('scan:progress', { phase: 'done', message: `${books.length} books found`, progress: 1 })
+    const run = {
+      libraryId: library.id, scanId, libraryPath, region,
+      cancelled: false, pending: [], stats: () => ({}),
+    }
+    enrichments.set(library.id, run)
 
     // Deliberately not awaited: the renderer gets the library now and the
     // lookups arrive behind it.
-    runEnrichment(scanId, libraryPath, region, classified, carriedOver)
+    runEnrichment(run, classified, carriedOver)
 
-    return { total: books.length, books, skipped, scan }
+    return session.describeScan(db, library.id)
   })
 
-  ipcMain.handle('library:cancel', () => {
+  ipcMain.handle('library:cancel', (_, libraryId) => {
+    const library = session.libraryOr(db, libraryId)
+    const run = library && enrichments.get(library.id)
+    if (run) {
+      run.cancelled = true
+      flush(run)
+    }
+    // The rate limiter and any request already in flight are process-wide.
     audnexus.cancel()
-    flushEnrichment()
     return true
   })
 
-  ipcMain.handle('audnexus:search', async (_, { title, author }) => {
-    const { region } = session.readSettings(db)
-    return await audnexus.searchTitleMulti(title, author, { region })
+  // --- reading the current scan -------------------------------------------
+
+  ipcMain.handle('scan:current', (_, libraryId) => session.describeScan(db, libraryId))
+  ipcMain.handle('scan:clear', (_, libraryId) => session.clearScans(db, libraryId))
+
+  ipcMain.handle('items:filters', () => filters.describe())
+  ipcMain.handle('items:counts', (_, scanId) => itemsRepo.counts(db, scanId))
+
+  ipcMain.handle('items:page', (_, scanId, options) => {
+    const root = scanLibrary(scanId).rootPath
+    const { items, total, offset } = itemsRepo.page(db, scanId, options)
+    return { items: items.map(item => session.toBook(root, item)), total, offset }
   })
 
-  ipcMain.handle('audnexus:fetch-by-asin', async (_, asin) => {
-    const { region } = session.readSettings(db)
-    return await audnexus.fetchOneByAsin(asin, { region })
+  ipcMain.handle('items:action-counts', (_, scanId, options) => {
+    const root = scanLibrary(scanId).rootPath
+    return {
+      ...itemsRepo.actionCounts(db, scanId, { ...options, exclude: toRelative(root, options?.exclude) }),
+      approved: itemsRepo.approvedCount(db, scanId),
+    }
   })
 
-  // Apply the edit drawer's overrides on top of a book's existing metadata
-  // and work out where it would land. Pure: no write, so it is safe to call
-  // on every keystroke for the live preview.
-  function computeOverride(bookPath, overrides) {
-    const current = session.currentScan(db)
-    if (!current) return null
-    const { library, scan } = current
-    const root = library.rootPath
-    const relPath = path.relative(root, bookPath)
-    const item = itemsRepo.getByRelPath(db, scan.id, relPath)
+  ipcMain.handle('items:approve', (_, scanId, bookPath, approved) => {
+    const relPath = session.relativeWithin(scanLibrary(scanId).rootPath, bookPath)
+    if (!relPath) return false
+    itemsRepo.setApprovedOne(db, scanId, relPath, approved)
+    return true
+  })
+
+  ipcMain.handle('items:approve-matching', (_, scanId, options) => {
+    const root = scanLibrary(scanId).rootPath
+    return itemsRepo.approveMatching(db, scanId, { ...options, exclude: toRelative(root, options?.exclude) })
+  })
+
+  ipcMain.handle('items:approved', (_, scanId) => {
+    const root = scanLibrary(scanId).rootPath
+    return itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(root, item))
+  })
+
+  // Duplicate grouping is scan-wide by nature — the second copy of a book is
+  // rarely on the same page as the first — so it runs here over the whole scan
+  // and returns only the groups.
+  ipcMain.handle('items:duplicates', (_, scanId) => {
+    const root = scanLibrary(scanId).rootPath
+    const candidates = itemsRepo.listForGrouping(db, scanId).map(item => ({
+      path: path.join(root, item.relPath),
+      relativePath: item.relPath,
+      folderName: item.name,
+      asin: item.externalId,
+      metadata: item.metadata,
+      diff: item.diff,
+      pending: item.pending,
+    }))
+    return [...findDuplicates(candidates).values()].map(group => ({
+      key: group.key,
+      suggested: group.suggested,
+      books: group.books.map(b => ({ path: b.path, relativePath: b.relativePath })),
+    }))
+  })
+
+  // --- lookups and edits ---------------------------------------------------
+
+  const regionOf = libraryId =>
+    session.libraryOr(db, libraryId)?.options?.region ?? session.DEFAULT_REGION
+
+  ipcMain.handle('audnexus:search', async (_, { libraryId, title, author }) =>
+    audnexus.searchTitleMulti(title, author, { region: regionOf(libraryId) }))
+
+  ipcMain.handle('audnexus:fetch-by-asin', async (_, { libraryId, asin }) =>
+    audnexus.fetchOneByAsin(asin, { region: regionOf(libraryId) }))
+
+  // Apply the edit drawer's overrides on top of a book's existing metadata and
+  // work out where it would land. Pure: no write, so it is safe to call on
+  // every keystroke for the live preview.
+  function computeOverride(scanId, bookPath, overrides) {
+    const root = scanLibrary(scanId).rootPath
+    const relPath = session.relativeWithin(root, bookPath)
+    if (!relPath) return null
+    const item = itemsRepo.getByRelPath(db, scanId, relPath)
     if (!item) return null
     const book = session.toBook(root, item)
 
@@ -365,15 +466,15 @@ function registerHandlers(win, db) {
     const rebuilt = audnexus.buildProposal(book, merged, root)
     const proposedRelativePath = path.relative(root, rebuilt.proposedPath)
     const diff = diffLocation(book.relativePath, proposedRelativePath)
-    return { scanId: scan.id, root, book, merged, rebuilt, diff, proposedRelativePath }
+    return { root, book, merged, rebuilt, diff, proposedRelativePath }
   }
 
   // Preview only — deliberately does not write. The drawer used to reach for
   // the write-through handler on every debounce tick, so simply opening it and
   // typing mutated the saved proposal, and Cancel left those edits behind while
   // the list still showed the old one.
-  ipcMain.handle('proposals:preview', (_, { bookPath, overrides }) => {
-    const result = computeOverride(bookPath, overrides)
+  ipcMain.handle('proposals:preview', (_, { scanId, bookPath, overrides }) => {
+    const result = computeOverride(scanId, bookPath, overrides)
     if (!result) return null
     return {
       proposedPath: result.rebuilt.proposedPath,
@@ -383,15 +484,15 @@ function registerHandlers(win, db) {
     }
   })
 
-  ipcMain.handle('proposals:rebuild', async (_, { bookPath, overrides }) => {
-    const result = computeOverride(bookPath, overrides)
+  ipcMain.handle('proposals:rebuild', (_, { scanId, bookPath, overrides }) => {
+    const result = computeOverride(scanId, bookPath, overrides)
     if (!result) return null
-    const { scanId, root, book, merged, rebuilt, diff, proposedRelativePath } = result
+    const { root, book, merged, rebuilt, diff, proposedRelativePath } = result
 
     // A hand-edited match is an explicit instruction, so any difference it
     // produces counts as a fix — including a title-only rename the automatic
-    // pass would have dismissed as cosmetic. It is stored on the item and
-    // never written back to the shared metadata cache.
+    // pass would have dismissed as cosmetic. It is stored on the item and never
+    // written back to the shared metadata cache.
     const updated = itemsRepo.applyEdit(db, scanId, book.relativePath, {
       externalId: merged.asin ?? null,
       metadata: merged,
@@ -404,24 +505,31 @@ function registerHandlers(win, db) {
     return updated ? session.toBook(root, updated) : null
   })
 
-  ipcMain.handle('proposals:execute', async (_, approved) => {
+  // --- executing ----------------------------------------------------------
+
+  ipcMain.handle('proposals:execute', async (_, { scanId, approved }) => {
+    const library = scanLibrary(scanId)
+    const libraryPath = library.rootPath
+
     // Commit anything enrichment is still holding, so preflight compares
     // against the proposals the user is actually looking at.
-    flushEnrichment()
-    const current = session.currentScan(db)
-    const libraryPath = current?.library?.rootPath ?? null
-    const saved = session.readSession(db)
+    flush(enrichments.get(library.id))
 
-    const checks = preflight(approved, saved, libraryPath)
+    // What the database currently believes, for exactly the books being
+    // executed. Preflight rejects any whose proposal has moved on since the
+    // user confirmed it.
+    const trusted = {
+      books: itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(libraryPath, item)),
+    }
+
+    const checks = preflight(approved, trusted, libraryPath)
     const passing = approved.filter((_, i) => checks[i].ok)
-    const batchId = libraryPath && passing.length > 0
-      ? executor.planBatch(libraryPath, passing)
-      : null
+    const batchId = passing.length > 0 ? executor.planBatch(libraryPath, passing) : null
 
     if (batchId) {
       movesRepo.plan(db, {
         batchId,
-        libraryId: current.library.id,
+        libraryId: library.id,
         moves: passing.map(p => ({
           fromRel: path.relative(libraryPath, p.path),
           toRel: path.relative(libraryPath, p.proposedPath),
@@ -447,42 +555,55 @@ function registerHandlers(win, db) {
         })
         continue
       }
-      const result = await executor.moveFolder(proposal, libraryPath, batchId)
-      results.push(result)
+      results.push(await executor.moveFolder(proposal, libraryPath, batchId))
     }
 
     // Walk the scan forward to match the disk: a moved book gets its new path
     // and loses the problems that were about where it used to be.
-    if (current) {
-      const { scan } = current
-      transaction(db, () => {
-        for (const result of results) {
-          if (result.status !== 'moved') continue
-          const fromRel = path.relative(libraryPath, result.from)
-          const toRel = path.relative(libraryPath, result.to)
-          itemsRepo.relocate(db, scan.id, fromRel, toRel, { name: path.basename(result.to) })
-        }
-        itemsRepo.setApproved(db, scan.id, [])
-      })
-
-      if (batchId) {
-        movesRepo.settle(db, batchId, results.map(r => ({
-          fromRel: path.relative(libraryPath, r.from),
-          toRel: r.to ? path.relative(libraryPath, r.to) : null,
-          status: r.status === 'error' ? 'failed' : r.status,
-          reason: r.reason ?? null,
-        })))
+    transaction(db, () => {
+      for (const result of results) {
+        if (result.status !== 'moved') continue
+        itemsRepo.relocate(
+          db, scanId,
+          path.relative(libraryPath, result.from),
+          path.relative(libraryPath, result.to),
+          { name: path.basename(result.to) }
+        )
       }
+      itemsRepo.setApproved(db, scanId, [])
+    })
+
+    if (batchId) {
+      movesRepo.settle(db, batchId, results.map(r => ({
+        fromRel: path.relative(libraryPath, r.from),
+        toRel: r.to ? path.relative(libraryPath, r.to) : null,
+        status: r.status === 'error' ? 'failed' : r.status,
+        reason: r.reason ?? null,
+      })))
     }
 
     return { results, batchId }
   })
 
-  // Export the pending plan so it can be checked outside the app. Reviewing
-  // several hundred moves is easier in a spreadsheet than by scrolling, and a
-  // record of what was about to happen is worth having before it happens.
-  ipcMain.handle('plan:export', async (_, books) => {
-    const { libraryPath } = session.readSettings(db)
+  // --- plan export ---------------------------------------------------------
+
+  // Reviewing several hundred moves is easier in a spreadsheet than by
+  // scrolling, and a record of what was about to happen is worth having before
+  // it happens. Built here rather than in the renderer, which no longer holds
+  // the rows.
+  ipcMain.handle('plan:export', async (_, { scanId, filter, query, exclude }) => {
+    const libraryPath = scanLibrary(scanId).rootPath
+    const excluded = new Set(toRelative(libraryPath, exclude))
+
+    const offerable = itemsRepo.page(db, scanId, { filter, query, limit: Number.MAX_SAFE_INTEGER })
+      .items
+      .filter(i => !excluded.has(i.relPath) && i.diff?.changed && i.proposedRelPath)
+
+    // What the user has selected, if anything; otherwise everything the current
+    // filter offers to fix.
+    const selected = offerable.filter(i => i.approved)
+    const rows = selected.length > 0 ? selected : offerable
+
     const stamp = new Date().toISOString().slice(0, 10)
     const result = await dialog.showSaveDialog(win, {
       title: 'Export move plan',
@@ -495,53 +616,56 @@ function registerHandlers(win, db) {
       const s = v == null ? '' : String(v)
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
     }
-    const rows = [
+    const table = [
       ['current_path', 'proposed_path', 'title', 'author', 'series', 'position', 'asin', 'confidence', 'issues'],
-      ...books.map(b => [
-        b.relativePath,
-        b.proposedRelativePath ?? '',
-        b.metadata?.title ?? '',
-        b.metadata?.authors?.[0] ?? '',
-        b.metadata?.seriesName ?? '',
-        b.metadata?.seriesPosition ?? '',
-        b.metadata?.asin ?? '',
-        Math.round((b.confidence ?? 0) * 100) + '%',
-        (b.issues ?? []).map(i => i.label).join('; '),
+      ...rows.map(i => [
+        i.relPath,
+        i.proposedRelPath ?? '',
+        i.metadata?.title ?? '',
+        i.metadata?.authors?.[0] ?? '',
+        i.metadata?.seriesName ?? '',
+        i.metadata?.seriesPosition ?? '',
+        i.metadata?.asin ?? '',
+        Math.round((i.confidence ?? 0) * 100) + '%',
+        (i.issues ?? []).map(x => x.label).join('; '),
       ]),
     ]
-    const csv = rows.map(r => r.map(cell).join(',')).join('\n') + '\n'
-    fs.writeFileSync(result.filePath, `# snail-wrangler plan — ${libraryPath ?? ''}\n${csv}`)
-    return { saved: true, filePath: result.filePath, count: books.length }
+    const csv = table.map(r => r.map(cell).join(',')).join('\n') + '\n'
+    fs.writeFileSync(result.filePath, `# snail-wrangler plan — ${libraryPath}\n${csv}`)
+    return { saved: true, filePath: result.filePath, count: rows.length }
   })
+
+  // --- cache ---------------------------------------------------------------
 
   ipcMain.handle('cache:stats', () => cacheRepo.stats(db, PROVIDER))
   ipcMain.handle('cache:clear', () => { cacheRepo.clear(db, PROVIDER); return true })
 
-  ipcMain.handle('session:get', () => session.readSession(db))
-  ipcMain.handle('session:clear', () => session.clearSession(db))
-  ipcMain.handle('session:save-approved', (_, approvedPaths) => session.saveApproved(db, approvedPaths))
+  // --- history -------------------------------------------------------------
 
   // moves.log lives with the library, not with the scan. Reading the path from
   // the scan meant history went blank the moment the scan was cleared —
   // including immediately after an undo, which used to clear it — so a full log
   // on disk reported "no moves have been performed yet".
-  function historyLibraryPath() {
-    return session.readSettings(db).libraryPath ?? null
-  }
+  ipcMain.handle('history:list', (_, libraryId) => {
+    const library = session.libraryOr(db, libraryId)
+    return library ? history.listBatches(library.rootPath) : []
+  })
 
-  ipcMain.handle('history:list', () => history.listBatches(historyLibraryPath()))
+  ipcMain.handle('history:plan-undo', (_, libraryId, batchId) => {
+    const library = session.libraryOr(db, libraryId)
+    return library ? history.planUndo(library.rootPath, batchId) : []
+  })
 
-  ipcMain.handle('history:plan-undo', (_, batchId) => history.planUndo(historyLibraryPath(), batchId))
-
-  ipcMain.handle('history:undo', (_, batchId) => {
-    const libraryPath = historyLibraryPath()
-    if (!libraryPath) return []
+  ipcMain.handle('history:undo', (_, libraryId, batchId) => {
+    const library = session.libraryOr(db, libraryId)
+    if (!library) return []
+    const libraryPath = library.rootPath
     const results = history.executeUndo(libraryPath, batchId)
 
     // Walk the scan back to match the disk rather than discarding it. A rescan
     // of a large library is expensive, and throwing one away as the price of
     // undo made undo something to avoid.
-    const current = session.currentScan(db)
+    const current = session.currentScan(db, library.id)
     const undone = results.filter(r => r.status === 'undone')
     if (current && undone.length > 0) {
       transaction(db, () => {
@@ -570,7 +694,7 @@ function registerHandlers(win, db) {
       })))
 
       const undoBatch = `undo-${batchId}`
-      movesRepo.recordBatch(db, { batchId: undoBatch, libraryId: current.library.id, reverses: batchId })
+      movesRepo.recordBatch(db, { batchId: undoBatch, libraryId: library.id, reverses: batchId })
       movesRepo.settle(db, undoBatch, undone.map(r => ({
         fromRel: path.relative(libraryPath, r.undoFrom),
         toRel: path.relative(libraryPath, r.undoTo),
