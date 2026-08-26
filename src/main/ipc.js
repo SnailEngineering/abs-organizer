@@ -146,7 +146,7 @@ function registerHandlers(win, db) {
   // destination, structural diff and issues. Every step is the media type's;
   // the order they happen in is the app's.
   async function enrichItem(item, run, carriedOver) {
-    const { type, cache, libraryPath, options } = run
+    const { type, cache, libraryPath, options, pattern } = run
     const identity = type.identityOf?.(item) ?? null
     const cached = (identity && carriedOver.get(identity)) || carriedOver.get(item.relativePath) || null
 
@@ -167,7 +167,7 @@ function registerHandlers(win, db) {
 
     if (metadata) {
       const { proposal, proposedRelativePath, diff } =
-        type.propose(item, metadata, libraryPath, { matchScore })
+        type.propose(item, metadata, libraryPath, { matchScore, pattern })
       return {
         stale,
         matchScore,
@@ -406,6 +406,10 @@ function registerHandlers(win, db) {
 
     const run = {
       libraryId: library.id, scanId, type, cache: cacheFor(type), libraryPath, options,
+      // Resolved once per scan rather than per item: the layout cannot change
+      // underneath a run without a rescan, and a thousand books would
+      // otherwise look it up a thousand times.
+      pattern: mediaTypes.patternFor(type, library.layout),
       cancelled: false, pending: [], stats: () => ({}),
     }
     enrichments.set(library.id, run)
@@ -542,7 +546,8 @@ function registerHandlers(win, db) {
 
     const item = session.toItem(root, row, type)
     const merged = type.mergeOverrides(item, overrides)
-    const { proposal, proposedRelativePath, diff } = type.rebuild(item, merged, root)
+    const pattern = mediaTypes.patternFor(type, library.layout)
+    const { proposal, proposedRelativePath, diff } = type.rebuild(item, merged, root, { pattern })
     return { root, type, item, merged, rebuilt: proposal, diff, proposedRelativePath }
   }
 

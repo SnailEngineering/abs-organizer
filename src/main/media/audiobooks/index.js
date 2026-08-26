@@ -6,6 +6,7 @@ const { names, parseBookFolder } = require('./folder-name')
 const { extractAsin } = require('./asin')
 const { computeIssues } = require('./issues')
 const { FILTERS } = require('./filters')
+const { TOKENS, TEMPLATES } = require('./layout')
 const { diffLocation } = require('../../structure')
 const { compact } = require('../../match')
 
@@ -86,15 +87,11 @@ const audiobooks = {
   // disagree.
   filters: FILTERS,
 
-  // Phase 5 turns these into a template engine. Declared now so the shape is
-  // in place and the settings screen can say what a library is using.
-  templates: [
-    {
-      id: 'default',
-      label: 'Author / Series / ## - Title [ASIN]',
-      pattern: '{author}/{series?}/{position:02} - {title}{ [asin]}',
-    },
-  ],
+  // The layout presets a library of this type can be pointed at, and the
+  // tokens a hand-written pattern may use. `templates[0]` is what a library
+  // that has never chosen gets.
+  templates: TEMPLATES,
+  tokens: TOKENS,
 
   // --- behaviour ----------------------------------------------------------
 
@@ -151,9 +148,9 @@ const audiobooks = {
   // folder already uses either, keep what it has rather than renaming it to the
   // other — the job is fixing bad names, not churning good ones. "The Lion: Son
   // of the Forest" should not become "The Lion".
-  propose(item, metadata, root, { matchScore } = {}) {
+  propose(item, metadata, root, { matchScore, pattern } = {}) {
     const build = options => {
-      const proposal = audnexus.buildProposal(item, metadata, root, { matchScore, ...options })
+      const proposal = audnexus.buildProposal(item, metadata, root, { matchScore, pattern, ...options })
       const proposedRelativePath = path.relative(root, proposal.proposedPath)
       return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, audiobooks) }
     }
@@ -187,8 +184,8 @@ const audiobooks = {
 
   // The edit drawer's version: a hand-entered match is an explicit
   // instruction, so no title is kept back from it.
-  rebuild(item, metadata, root) {
-    const proposal = audnexus.buildProposal(item, metadata, root)
+  rebuild(item, metadata, root, { pattern } = {}) {
+    const proposal = audnexus.buildProposal(item, metadata, root, { pattern })
     const proposedRelativePath = path.relative(root, proposal.proposedPath)
     return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, audiobooks) }
   },

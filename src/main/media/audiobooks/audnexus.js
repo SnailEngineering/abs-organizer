@@ -1,5 +1,6 @@
 const path = require('path')
-const { sanitizeSegment } = require('../../paths')
+const { render } = require('../../templates')
+const { TOKENS, DEFAULT_PATTERN } = require('./layout')
 const { getJson, rateLimiter } = require('../../http')
 const audible = require('./audible')
 const { rankCandidates } = require('../../match')
@@ -148,14 +149,16 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
   return { metadata: null, error: null, fromCache: false, matchScore: score }
 }
 
-// Format a series position for the folder prefix. Returns null for anything
+// A series position fit to be put in a folder name. Returns null for anything
 // that is not a number, so a bad value falls back to an unnumbered folder
-// rather than producing one literally named "NaN - Title".
-function formatPosition(seriesPosition) {
+// rather than producing one literally named "NaN - Title". The padding is the
+// template's business, not this function's — a pattern that asks for two
+// digits gets them, and one that doesn't, doesn't.
+function positionValue(seriesPosition) {
   if (seriesPosition == null || seriesPosition === '') return null
   const pos = parseFloat(seriesPosition)
   if (!Number.isFinite(pos) || pos < 0) return null
-  return Number.isInteger(pos) ? String(pos).padStart(2, '0') : String(pos)
+  return String(pos)
 }
 
 // Audnexus is inconsistent about subtitles: some records keep them in the
@@ -191,28 +194,26 @@ function acceptableTitles(metadata) {
   return [shortTitle(metadata), String(metadata?.title ?? '').trim()].filter(Boolean)
 }
 
+// What one book is worth to each token of a layout pattern. This is the only
+// place the engine's vocabulary and Audible's meet: the engine knows there is
+// a token called `position`, and this knows a position is a number Audnexus
+// gives for a book's place in its series.
+function layoutValues(metadata, { keepTitle } = {}) {
+  return {
+    author: metadata.authors?.[0] ?? null,
+    series: metadata.seriesName ?? null,
+    position: positionValue(metadata.seriesPosition),
+    title: keepTitle || shortTitle(metadata),
+    asin: metadata.asin ?? null,
+  }
+}
+
 function buildProposal(folder, metadata, libraryRoot, options = {}) {
-  const { asin, authors, seriesName, seriesPosition } = metadata
-  const title = options.keepTitle || shortTitle(metadata)
-  const author = sanitizeSegment(authors[0] ?? 'Unknown Author') || 'Unknown Author'
-  const cleanBookTitle = sanitizeSegment(title) || 'Unknown Title'
-  const cleanSeries = seriesName ? sanitizeSegment(seriesName) : null
-  const asinSuffix = asin ? ` [${asin}]` : ''
-  const numStr = formatPosition(seriesPosition)
+  // A library laid out its own way says so; the rest get the type's default.
+  const pattern = options.pattern || DEFAULT_PATTERN
+  const segments = render(pattern, layoutValues(metadata, options), { tokens: TOKENS })
 
-  // The assembled name is sanitised as a whole, not just its title part. The
-  // ASIN and position are interpolated raw from metadata or from hand-entered
-  // overrides, and a separator in either would otherwise turn one folder name
-  // into a directory path and silently move the book somewhere else.
-  const bookFolder = sanitizeSegment(
-    numStr ? `${numStr} - ${cleanBookTitle}${asinSuffix}` : `${cleanBookTitle}${asinSuffix}`
-  ) || 'Unknown Title'
-
-  const parts = [libraryRoot, author]
-  if (cleanSeries) parts.push(cleanSeries)
-  parts.push(bookFolder)
-
-  const proposedPath = parts.join(path.sep)
+  const proposedPath = [libraryRoot, ...segments].join(path.sep)
   const confidence = scoreConfidence(folder, metadata, options.matchScore)
 
   return {
@@ -267,8 +268,8 @@ async function fetchOneByAsin(asin, { region = 'us' } = {}) {
 
 module.exports = {
   fetchMetadata, buildProposal, fetchByAsin, normalize, cleanTitle,
-  searchTitleMulti, fetchOneByAsin, searchBestMatch, formatPosition,
-  shortTitle, acceptableTitles,
+  searchTitleMulti, fetchOneByAsin, searchBestMatch, positionValue,
+  shortTitle, acceptableTitles, layoutValues,
   cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE,
 }

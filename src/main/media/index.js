@@ -42,6 +42,24 @@ function ready(id) {
   return type
 }
 
+// The layout pattern a library is organised by.
+//
+// `library.layout` holds either one of the type's preset ids or a pattern the
+// user wrote out. A library that has never chosen gets the type's first
+// preset, which is what every library did before layouts were selectable.
+function patternFor(type, layout) {
+  const templates = type?.templates ?? []
+  if (!layout) return templates[0]?.pattern ?? null
+  return templates.find(t => t.id === layout)?.pattern ?? layout
+}
+
+// Which preset a library is on, or null when it is on a pattern of its own.
+function presetFor(type, layout) {
+  const templates = type?.templates ?? []
+  if (!layout) return templates[0]?.id ?? null
+  return templates.find(t => t.id === layout)?.id ?? null
+}
+
 // The defaults a new library of this type starts with, from the same field
 // descriptors the settings screen renders.
 function defaultOptions(type) {
@@ -83,4 +101,4 @@ function libraryState({ type, library, scan, issues = 0, scanning = false } = {}
   return { id: 'clean', label: 'Clean', tone: 'ok' }
 }
 
-module.exports = { list, get, ready, isReady, defaultOptions, missingCredentials, libraryState, TYPES }
+module.exports = { list, get, ready, isReady, patternFor, presetFor, defaultOptions, missingCredentials, libraryState, TYPES }
