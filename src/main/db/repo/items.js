@@ -186,16 +186,18 @@ function applyEdit(db, scanId, relPath, patch) {
 // proposal, and whatever was wrong with its old location no longer applies.
 // `issues` lets the caller say what replaces them — an undo puts the book back
 // where it started, so its problems come back with it.
-function relocate(db, scanId, fromRel, toRel, { name, externalId = null, issues = [] } = {}) {
+function relocate(db, scanId, fromRel, toRel, { name, issues = [] } = {}) {
   return transaction(db, () => {
     const found = db.prepare('SELECT id FROM item WHERE scan_id = ? AND rel_path = ?').get(scanId, fromRel)
     if (!found) return null
+    // external_id is deliberately untouched: moving a folder changes where the
+    // book is, not which book it is.
     db.prepare(`
       UPDATE item SET
-        rel_path = ?, name = ?, depth = ?, external_id = ?,
+        rel_path = ?, name = ?, depth = ?,
         proposed_rel_path = NULL, diff = NULL, structural = 0, cosmetic = 0, approved = 0
       WHERE id = ?
-    `).run(toRel, name, toRel.split(/[/\\]/).length - 1, nullable(externalId), found.id)
+    `).run(toRel, name, toRel.split(/[/\\]/).length - 1, found.id)
     db.prepare('DELETE FROM issue WHERE item_id = ?').run(found.id)
     insertIssues(db, found.id, issues)
     return found.id

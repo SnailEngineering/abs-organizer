@@ -298,7 +298,6 @@ test('items: relocating a moved folder clears its proposal and its problems', ()
 
   items.relocate(db, scanId, 'Books/Warbreaker [B003EZYDBO]', 'Brandon Sanderson/Warbreaker [B003EZYDBO]', {
     name: 'Warbreaker [B003EZYDBO]',
-    externalId: 'B003EZYDBO',
   })
 
   assert.equal(items.getByRelPath(db, scanId, 'Books/Warbreaker [B003EZYDBO]'), null)
