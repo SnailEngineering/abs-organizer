@@ -1,5 +1,6 @@
 import React from 'react'
 import PathDiff from './PathDiff'
+import { valueAt } from '../../shared/fields.mjs'
 
 const SEVERITY_CLASS = { error: 'sev-error', warning: 'sev-warning', info: 'sev-info' }
 
@@ -20,6 +21,14 @@ export default function ItemCard({
   fixable, duplicate, onChooseKeeper,
 }) {
   const { metadata, issues, confidence, diff } = item
+
+  // Which metadata fills the card's three slots is the type's answer: a book
+  // shows its series and its author, a film its year and its director. The
+  // card itself knows neither.
+  const card = type?.card ?? {}
+  const pill = valueAt(metadata, card.pill)
+  const pillDetail = valueAt(metadata, card.pillDetail?.field)
+  const byline = valueAt(metadata, card.byline)
   const hasIssues = issues?.length > 0
   const canFix = fixable ?? (item.changed && !!item.proposedPath)
   const standDown = duplicate && !duplicate.isKeeper
@@ -37,21 +46,21 @@ export default function ItemCard({
       {metadata?.coverUrl ? (
         <img className="cover-img" src={metadata.coverUrl} alt="" loading="lazy" />
       ) : (
-        <div className="cover-placeholder" aria-hidden="true">📚</div>
+        <div className="cover-placeholder" aria-hidden="true">{card.placeholder ?? '📁'}</div>
       )}
 
       <div className="card-body">
         {metadata ? (
           <>
             <div className="item-title-line">
-              <span className="item-title">{metadata.title}</span>
-              {metadata.seriesName && (
+              <span className="item-title">{valueAt(metadata, card.title ?? 'title')}</span>
+              {pill && (
                 <span className="item-series">
-                  {metadata.seriesName}{metadata.seriesPosition ? ` #${metadata.seriesPosition}` : ''}
+                  {pill}{pillDetail ? ` ${card.pillDetail.prefix ?? ''}${pillDetail}` : ''}
                 </span>
               )}
             </div>
-            <div className="item-author">{metadata.authors?.[0] ?? '—'}</div>
+            <div className="item-author">{byline ?? '—'}</div>
           </>
         ) : (
           <div className="item-title">{item.folderName}</div>

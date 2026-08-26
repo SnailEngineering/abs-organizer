@@ -73,6 +73,42 @@ const audiobooks = {
   // How the item folder's own name is read and compared.
   names,
 
+  // What the review card shows in each of its three slots, by metadata field.
+  // The card renders a film without being changed because it reads this rather
+  // than reaching for `seriesName`.
+  card: {
+    placeholder: '📚',
+    pill: 'seriesName',
+    pillDetail: { field: 'seriesPosition', prefix: '#' },
+    byline: 'authors.0',
+  },
+
+  // The edit drawer's form. `from` is the metadata field the value starts at
+  // when it differs from the field's own name; `requires` is a field that has
+  // to be filled in for this one to mean anything.
+  editFields: [
+    { id: 'author', label: 'Author', from: 'authors.0' },
+    { id: 'title', label: 'Title', required: true },
+    { id: 'seriesName', label: 'Series', placeholder: '(none)' },
+    {
+      id: 'seriesPosition', label: 'Series #', placeholder: '(none)',
+      pattern: '^\\d+(\\.\\d+)?$', patternHelp: 'Must be a number, e.g. 1 or 2.5',
+      requires: 'seriesName', requiresHelp: 'Needed for a numbered item',
+    },
+    {
+      id: 'asin', label: 'ASIN', placeholder: '(none)',
+      // Both B-prefixed and numeric (ISBN-style) Audible IDs are valid.
+      pattern: '^(B[A-Z0-9]{9}|\\d{9}[\\dX])$', patternHelp: 'Looks like B003P2WO5E or 1478948000',
+    },
+  ],
+  // Which edit field narrows a search, beside the title.
+  searchWith: 'author',
+
+  // What identifies one book when no Audible ID is known, for duplicate
+  // grouping, and which metadata a person would search their library by.
+  dupeFields: ['authors.0', 'title'],
+  searchFields: ['title', 'seriesName', 'authors'],
+
   capabilities: {
     // What this type moves. Audiobooks move whole folders and never touch a
     // file inside one: AudioBookshelf re-identifies moved folders by content

@@ -219,8 +219,10 @@ function layoutValues(metadata, { keepTitle, edition } = {}) {
     title: keepTitle || metadata.title,
     year: metadata.year ?? null,
     // The edition is the folder's, not the provider's: TMDB has one record for
-    // a film and the library may hold two cuts of it.
-    edition: edition ?? null,
+    // a film and the library may hold two cuts of it. It reaches here either
+    // from the folder being proposed for, or from a hand edit, which is why
+    // the merged record carries one too.
+    edition: edition ?? metadata.edition ?? null,
     imdbId: metadata.imdbId ?? null,
     tmdbId: metadata.tmdbId ?? null,
   }

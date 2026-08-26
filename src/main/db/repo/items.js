@@ -1,5 +1,5 @@
 const { transaction, bool, nullable, json, parseJson } = require('../index')
-const { whereFor, SEARCH_TEXT, likePattern, ALL } = require('../../filters')
+const { whereFor, searchText, likePattern, ALL } = require('../../filters')
 
 // One row per thing the scanner found. Everything here is relative to the
 // library root — see migration 001.
@@ -216,12 +216,12 @@ function countForScan(db, scanId) {
 // media type and are handed in — this file knows the `item` table, not what
 // `missing_asin` means. See src/main/filters.js.
 
-function conditions({ filter = 'all', query = '', filters = [ALL] } = {}) {
+function conditions({ filter = 'all', query = '', filters = [ALL], searchFields } = {}) {
   const clauses = [`(${whereFor(filters, filter)})`]
   const params = []
   const q = String(query ?? '').trim()
   if (q) {
-    clauses.push(`${SEARCH_TEXT} LIKE ? ESCAPE '\\'`)
+    clauses.push(`${searchText(searchFields)} LIKE ? ESCAPE '\\'`)
     params.push(likePattern(q))
   }
   return { sql: clauses.join(' AND '), params }
@@ -240,8 +240,8 @@ function counts(db, scanId, filters = [ALL]) {
 
 // The visible slice, plus how many there are in total so the list can say
 // "showing 60 of 812" and the keyboard can jump to the end.
-function page(db, scanId, { filter = 'all', query = '', filters, limit = 60, offset = 0 } = {}) {
-  const { sql, params } = conditions({ filter, query, filters })
+function page(db, scanId, { filter = 'all', query = '', filters, searchFields, limit = 60, offset = 0 } = {}) {
+  const { sql, params } = conditions({ filter, query, filters, searchFields })
   const total = db.prepare(`SELECT count(*) AS n FROM item WHERE scan_id = ? AND ${sql}`)
     .get(scanId, ...params).n
 
@@ -273,8 +273,8 @@ function excludeClause(exclude) {
 }
 
 // What the bulk buttons need to label themselves.
-function actionCounts(db, scanId, { filter = 'all', query = '', filters, exclude = [] } = {}) {
-  const { sql, params } = conditions({ filter, query, filters })
+function actionCounts(db, scanId, { filter = 'all', query = '', filters, searchFields, exclude = [] } = {}) {
+  const { sql, params } = conditions({ filter, query, filters, searchFields })
   const ex = excludeClause(exclude)
   const row = db.prepare(`
     SELECT
@@ -296,8 +296,8 @@ function actionCounts(db, scanId, { filter = 'all', query = '', filters, exclude
 // clear the selection for what is on screen.
 const MODES = { fixable: FIXABLE, safe: SAFE }
 
-function approveMatching(db, scanId, { filter = 'all', query = '', filters, exclude = [], mode = 'fixable' } = {}) {
-  const { sql, params } = conditions({ filter, query, filters })
+function approveMatching(db, scanId, { filter = 'all', query = '', filters, searchFields, exclude = [], mode = 'fixable' } = {}) {
+  const { sql, params } = conditions({ filter, query, filters, searchFields })
   const ex = excludeClause(exclude)
 
   if (mode === 'clear') {

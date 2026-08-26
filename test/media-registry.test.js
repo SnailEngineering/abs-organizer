@@ -93,6 +93,56 @@ test('media types: a ready type implements the whole interface', () => {
   }
 })
 
+// --- what the review screen reads off a type ------------------------------
+
+test('media types: a ready type says what its review card shows', () => {
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    const { card } = type
+    assert.ok(card, `${type.id} describes its card`)
+    assert.equal(typeof card.placeholder, 'string', `${type.id} has something to show without a cover`)
+    assert.equal(typeof card.byline, 'string', `${type.id} names the line under the title`)
+    if (card.pillDetail) {
+      assert.equal(typeof card.pillDetail.field, 'string', `${type.id}.card.pillDetail names a field`)
+    }
+  }
+})
+
+test('media types: a ready type says what its edit drawer asks for', () => {
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    assert.ok(type.editFields?.length > 0, `${type.id} has fields to edit`)
+
+    const ids = new Set(type.editFields.map(f => f.id))
+    for (const field of type.editFields) {
+      assert.equal(typeof field.label, 'string', `${type.id}.${field.id} has a label`)
+      if (field.pattern) {
+        // The drawer compiles these. One that does not is a crash on the first
+        // keystroke and nothing else would catch it.
+        assert.doesNotThrow(() => new RegExp(field.pattern, 'i'), `${type.id}.${field.id} compiles`)
+        assert.equal(typeof field.patternHelp, 'string', `${type.id}.${field.id} says what a valid one looks like`)
+      }
+      if (field.requires) {
+        assert.ok(ids.has(field.requires), `${type.id}.${field.id} depends on a field that exists`)
+      }
+    }
+    assert.ok(type.editFields.some(f => f.required), `${type.id} has something it cannot do without`)
+    if (type.searchWith) {
+      assert.ok(ids.has(type.searchWith), `${type.id} narrows a search by a field it actually has`)
+    }
+  }
+})
+
+test('media types: a ready type says what makes two of its items the same one', () => {
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    assert.ok(type.dupeFields?.length > 0, `${type.id} can identify an item without an id`)
+    assert.ok(type.searchFields?.length > 0, `${type.id} says what its search box looks through`)
+    for (const field of [...type.dupeFields, ...type.searchFields]) {
+      // These are spliced into a json_extract path, so they are held to the
+      // shape a field name has.
+      assert.match(field, /^[A-Za-z0-9_.]+$/, `${type.id}: ${field} is a field name`)
+    }
+  }
+})
+
 // --- layouts --------------------------------------------------------------
 
 test('media types: a ready type offers layouts, and every one of them renders', () => {
@@ -147,18 +197,21 @@ test('media types: anything that is not a preset id is the pattern itself', () =
 })
 
 test('media types: a type with no layouts yet resolves to nothing rather than guessing', () => {
-  assert.equal(mediaTypes.patternFor(mediaTypes.get('movies'), null), null)
+  assert.equal(mediaTypes.patternFor(mediaTypes.get('tv'), null), null)
 })
 
 test('media types: a type that cannot scan is refused, not called half-implemented', () => {
   assert.equal(mediaTypes.ready('audiobooks').id, 'audiobooks')
-  assert.throws(() => mediaTypes.ready('movies'), /aren't supported yet/)
+  assert.equal(mediaTypes.ready('movies').id, 'movies')
+  assert.throws(() => mediaTypes.ready('tv'), /aren't supported yet/)
   assert.throws(() => mediaTypes.ready('vhs'), /unknown media type/)
 })
 
-test('media types: audiobooks is the one that ships, the rest are coming soon', () => {
-  assert.equal(mediaTypes.isReady('audiobooks'), true)
-  for (const id of ['movies', 'tv', 'music']) {
+test('media types: audiobooks and movies ship, TV and music are coming soon', () => {
+  for (const id of ['audiobooks', 'movies']) {
+    assert.equal(mediaTypes.isReady(id), true, `${id} can scan`)
+  }
+  for (const id of ['tv', 'music']) {
     assert.equal(mediaTypes.isReady(id), false, `${id} is not scannable yet`)
   }
   assert.equal(mediaTypes.isReady('vhs'), false, 'an unknown type is never ready')
@@ -179,10 +232,10 @@ const audiobooks = () => mediaTypes.get('audiobooks')
 const state = over => mediaTypes.libraryState({ type: audiobooks(), library: { options: {} }, ...over })
 
 test('library state: a type the app cannot organise outranks everything else', () => {
-  // Even with a perfectly good scan behind it, a Movies library has nothing to
+  // Even with a perfectly good scan behind it, a TV library has nothing to
   // offer yet — saying "clean" would be a lie about work that never ran.
   const s = mediaTypes.libraryState({
-    type: mediaTypes.get('movies'),
+    type: mediaTypes.get('tv'),
     library: { options: { tmdbApiKey: 'abc' } },
     scan: { status: 'done' },
     issues: 0,
@@ -193,7 +246,7 @@ test('library state: a type the app cannot organise outranks everything else', (
 
 test('library state: a missing key outranks anything about the library itself', () => {
   const s = mediaTypes.libraryState({
-    type: { ...mediaTypes.get('movies'), status: 'ready' },
+    type: mediaTypes.get('movies'),
     library: { options: {} },
     scan: { status: 'done' },
     issues: 40,

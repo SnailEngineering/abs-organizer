@@ -351,7 +351,7 @@ export default function LibraryView({
             focused={cursor === i}
             approved={!!item.approved}
             fixable={canFix(item)}
-            duplicate={duplicateInfoFor(item, groups, keepChoices)}
+            duplicate={duplicateInfoFor(item, groups, keepChoices, type)}
             onChooseKeeper={chooseKeeper}
             onToggle={() => toggle(item)}
             onFocus={() => setCursor(i)}
@@ -375,6 +375,7 @@ export default function LibraryView({
       {editingItem && (
         <EditDrawer
           item={editingItem}
+          type={type}
           libraryId={libraryId}
           scanId={scanId}
           onClose={() => setEditingPath(null)}

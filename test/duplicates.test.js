@@ -27,10 +27,13 @@ test('duplicateKey: prefers the Audible ID', () => {
   assert.equal(duplicateKey(book({ asin: 'B002' })), 'asin:B002')
 })
 
-test('duplicateKey: falls back to title and author', () => {
+test('duplicateKey: falls back to the fields that identify one of these items', () => {
+  // The key is opaque and lives only inside one grouping pass; what matters is
+  // that two copies of one book produce the same one. It is built from the
+  // fields a type declares now, so the prefix is no longer "title+author".
   assert.equal(
     duplicateKey(book({ metadata: meta(null, "The Emperor's Blades", 'Brian Staveley') })),
-    'ta:brianstaveley:theemperorsblades'
+    'f:brianstaveley:theemperorsblades'
   )
 })
 
@@ -89,4 +92,59 @@ test('duplicateInfoFor: exactly one copy is the keeper, and the choice can be ov
 test('duplicateInfoFor: returns null for a book with no duplicates', () => {
   const only = book({ relativePath: 'A/One [B001]', metadata: meta('B001', 'One', 'A') })
   assert.equal(duplicateInfoFor(only, findDuplicates([only]), new Map()), null)
+})
+
+// --- a second media type --------------------------------------------------
+
+// What the movie type declares, as the renderer receives it.
+const MOVIES = { idField: 'tmdbId', dupeFields: ['title', 'year'] }
+
+const film = (over = {}) => ({
+  path: `/films/${over.relativePath ?? 'x'}`,
+  relativePath: 'x',
+  pending: false,
+  ...over,
+})
+
+test('duplicateKey: a type\'s own id field is what identifies its items', () => {
+  assert.equal(
+    duplicateKey(film({ metadata: { tmdbId: '27205', title: 'Inception', year: '2010' } }), MOVIES),
+    'tmdbId:27205'
+  )
+  assert.equal(duplicateKey(film({ tmdbId: '27205' }), MOVIES), 'tmdbId:27205',
+    'an id read off the folder name counts too')
+})
+
+test('duplicateKey: a film with no id falls back to title and year', () => {
+  const key = duplicateKey(film({ metadata: { title: 'The Mummy', year: '1999' } }), MOVIES)
+  const remake = duplicateKey(film({ metadata: { title: 'The Mummy', year: '2017' } }), MOVIES)
+  assert.ok(key)
+  assert.notEqual(key, remake, 'a remake is not a duplicate of its original')
+})
+
+test('duplicateKey: a film with no year is not grouped by title alone', () => {
+  assert.equal(duplicateKey(film({ metadata: { title: 'The Mummy' } }), MOVIES), null)
+})
+
+test('findDuplicates: two copies of one film group, and one is suggested', () => {
+  const messy = film({
+    relativePath: 'Action/Inception.2010.1080p', path: '/films/Action/Inception.2010.1080p',
+    metadata: { tmdbId: '27205' }, diff: { changed: true, title: true, location: true },
+  })
+  const tidy = film({
+    relativePath: 'Inception (2010)', path: '/films/Inception (2010)',
+    metadata: { tmdbId: '27205' }, diff: { changed: false },
+  })
+
+  const groups = findDuplicates([messy, tidy], MOVIES)
+  assert.equal(groups.size, 1)
+  assert.equal(groups.get('tmdbId:27205').suggested, tidy.path, 'the copy already correct is kept')
+})
+
+test('findDuplicates: two different films are not a group', () => {
+  const groups = findDuplicates([
+    film({ relativePath: 'a', metadata: { tmdbId: '1' } }),
+    film({ relativePath: 'b', metadata: { tmdbId: '2' } }),
+  ], MOVIES)
+  assert.equal(groups.size, 0)
 })

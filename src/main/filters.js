@@ -22,16 +22,27 @@ function whereFor(filters, filterId) {
   return (filters ?? []).find(f => f.id === 'all')?.where ?? ALL.where
 }
 
-// The text a search matches against: the path, the folder name, and the
-// metadata a person would search by. `authors` is a JSON array, so it matches
-// as its own text — a substring of a name still finds the item, and the
-// brackets and quotes around it are not something anyone types.
-const SEARCH_TEXT = `lower(
-  item.rel_path || ' ' || item.name || ' ' ||
-  COALESCE(json_extract(item.metadata, '$.title'), '') || ' ' ||
-  COALESCE(json_extract(item.metadata, '$.seriesName'), '') || ' ' ||
-  COALESCE(json_extract(item.metadata, '$.authors'), '')
-)`
+// The metadata fields a search looks through when the type does not say. The
+// audiobook set, because they were the only type when this was written.
+const DEFAULT_SEARCH_FIELDS = ['title', 'seriesName', 'authors']
+
+// The text a search matches against: the path, the folder name, and whichever
+// metadata fields the type says a person would search its items by — a series
+// and an author for a book, a year and a director for a film. A field holding
+// a JSON array matches as its own text, so a substring of a name still finds
+// the item and the brackets around it are not something anyone types.
+function searchText(fields = DEFAULT_SEARCH_FIELDS) {
+  // The names come from a type's own declaration rather than from anything
+  // typed, but they are being spliced into SQL, so they are held to the shape
+  // a field name has.
+  const safe = (fields ?? []).filter(f => /^[A-Za-z0-9_.]+$/.test(f))
+  const columns = [
+    'item.rel_path',
+    'item.name',
+    ...safe.map(f => `COALESCE(json_extract(item.metadata, '$.${f}'), '')`),
+  ]
+  return `lower(${columns.join(" || ' ' || ")})`
+}
 
 // LIKE treats % and _ as wildcards, so a search for "50%" or "Vol_1" would
 // otherwise match far more than the user asked for.
@@ -45,4 +56,4 @@ function describe(filters) {
   return (filters ?? []).map(({ id, label, help }) => ({ id, label, help }))
 }
 
-module.exports = { whereFor, describe, diffFlag, anyIssue, SEARCH_TEXT, likePattern, ALL }
+module.exports = { whereFor, describe, diffFlag, anyIssue, searchText, DEFAULT_SEARCH_FIELDS, likePattern, ALL }

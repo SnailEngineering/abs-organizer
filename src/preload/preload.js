@@ -70,8 +70,10 @@ contextBridge.exposeInMainWorld('electron', {
   undoBatch: (libraryId, batchId) => ipcRenderer.invoke('history:undo', libraryId, batchId),
 
   // The provider behind these is whichever one the library's media type uses.
-  searchMetadata: (libraryId, title, author) =>
-    ipcRenderer.invoke('metadata:search', { libraryId, title, author }),
+  // `narrow` is whatever the type says a search is narrowed by beside the
+  // title — an author for a book, a year for a film.
+  searchMetadata: (libraryId, title, narrow) =>
+    ipcRenderer.invoke('metadata:search', { libraryId, title, narrow }),
   fetchMetadataById: (libraryId, id) => ipcRenderer.invoke('metadata:fetch-by-id', { libraryId, id }),
 
   onScanProgress: on('scan:progress'),

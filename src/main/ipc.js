@@ -393,6 +393,8 @@ function registerHandlers(win, db) {
     progress('scanning', 'Walking library…', 0.05)
     const { items: folders, skipped } = await scanner.scan(libraryPath, {
       detectItem: type.detectItem,
+      // Not every type has something loose to report; the ones that do say so.
+      strayFiles: type.strayFiles,
       onProgress: ({ visited, found }) => {
         progress('scanning', `Walking library — ${found} ${noun(found)} in ${visited} folders…`, 0.05)
       },
@@ -481,8 +483,10 @@ function registerHandlers(win, db) {
   ipcMain.handle('scan:current', (_, libraryId) => session.describeScan(db, libraryId))
   ipcMain.handle('scan:clear', (_, libraryId) => session.clearScans(db, libraryId))
 
-  // Which tabs the review screen offers is the media type's answer.
+  // Which tabs the review screen offers, and which metadata its search box
+  // looks through, are both the media type's answer.
   const filtersFor = library => mediaTypes.get(library?.mediaType)?.filters ?? [filters.ALL]
+  const searchFieldsFor = library => mediaTypes.get(library?.mediaType)?.searchFields
 
   ipcMain.handle('items:filters', (_, libraryId) =>
     filters.describe(filtersFor(session.libraryOr(db, libraryId))))
@@ -493,7 +497,9 @@ function registerHandlers(win, db) {
   ipcMain.handle('items:page', (_, scanId, options) => {
     const library = scanLibrary(scanId)
     const type = mediaTypes.get(library.mediaType)
-    const { items, total, offset } = itemsRepo.page(db, scanId, { ...options, filters: type?.filters })
+    const { items, total, offset } = itemsRepo.page(db, scanId, {
+      ...options, filters: type?.filters, searchFields: type?.searchFields,
+    })
     return { items: items.map(item => session.toItem(library.rootPath, item, type)), total, offset }
   })
 
@@ -504,6 +510,7 @@ function registerHandlers(win, db) {
       ...itemsRepo.actionCounts(db, scanId, {
         ...options,
         filters: filtersFor(library),
+        searchFields: searchFieldsFor(library),
         exclude: toRelative(root, options?.exclude),
       }),
       approved: itemsRepo.approvedCount(db, scanId),
@@ -522,6 +529,7 @@ function registerHandlers(win, db) {
     return itemsRepo.approveMatching(db, scanId, {
       ...options,
       filters: filtersFor(library),
+      searchFields: searchFieldsFor(library),
       exclude: toRelative(library.rootPath, options?.exclude),
     })
   })
@@ -536,18 +544,22 @@ function registerHandlers(win, db) {
   // rarely on the same page as the first — so it runs here over the whole scan
   // and returns only the groups.
   ipcMain.handle('items:duplicates', (_, scanId) => {
-    const root = scanLibrary(scanId).rootPath
+    const library = scanLibrary(scanId)
+    const type = mediaTypes.get(library.mediaType)
+    const root = library.rootPath
     const candidates = itemsRepo.listForGrouping(db, scanId).map(item => ({
       path: path.join(root, item.relPath),
       relativePath: item.relPath,
       folderName: item.name,
       externalId: item.externalId,
-      asin: item.externalId,
+      // The id under the name this type calls it, since that is what the
+      // grouping looks for when there is no metadata to read one out of.
+      ...(type?.idField ? { [type.idField]: item.externalId } : {}),
       metadata: item.metadata,
       diff: item.diff,
       pending: item.pending,
     }))
-    return [...findDuplicates(candidates).values()].map(group => ({
+    return [...findDuplicates(candidates, type).values()].map(group => ({
       key: group.key,
       suggested: group.suggested,
       items: group.items.map(b => ({ path: b.path, relativePath: b.relativePath })),
@@ -564,9 +576,12 @@ function registerHandlers(win, db) {
     return { type: typeFor(library), options: library.options ?? {} }
   }
 
-  ipcMain.handle('metadata:search', async (_, { libraryId, title, author }) => {
+  // `narrow` is the second thing a search is given beside the title — an
+  // author for a book, a year for a film. Which field that is comes from the
+  // type's `searchWith`, so the drawer sends a value without naming it.
+  ipcMain.handle('metadata:search', async (_, { libraryId, title, narrow }) => {
     const { type, options } = lookupContext(libraryId)
-    return type.search(title, author, options)
+    return type.search(title, narrow ?? null, options)
   })
 
   ipcMain.handle('metadata:fetch-by-id', async (_, { libraryId, id }) => {
@@ -725,7 +740,8 @@ function registerHandlers(win, db) {
     const excluded = new Set(toRelative(libraryPath, exclude))
 
     const offerable = itemsRepo.page(db, scanId, {
-      filter, query, filters: filtersFor(library), limit: Number.MAX_SAFE_INTEGER,
+      filter, query, filters: filtersFor(library), searchFields: searchFieldsFor(library),
+      limit: Number.MAX_SAFE_INTEGER,
     })
       .items
       .filter(i => !excluded.has(i.relPath) && i.diff?.changed && i.proposedRelPath)

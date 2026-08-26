@@ -1,46 +1,54 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { valueAt } from '../../shared/fields.mjs'
 
-// Override a item's metadata by hand, or by picking a different match from
-// Audible. Typing only ever previews — nothing is written until Apply — so
-// Cancel genuinely discards. Sanitisation and path validation stay in the
-// main process; this is just the form.
+// Override an item's metadata by hand, or by picking a different match from the
+// provider. Typing only ever previews — nothing is written until Apply — so
+// Cancel genuinely discards. Sanitisation and path validation stay in the main
+// process; this is just the form.
+//
+// Which fields the form has is the media type's answer, down to what a valid
+// one looks like: a book is edited by author, series and ASIN, a film by year,
+// edition and IMDb id. Nothing here names any of them.
 
-function initialFields(item) {
-  const m = item.metadata ?? {}
-  return {
-    author: m.authors?.[0] ?? '',
-    title: m.title ?? '',
-    seriesName: m.seriesName ?? '',
-    seriesPosition: m.seriesPosition ?? '',
-    asin: m.asin ?? '',
+function fieldsFrom(metadata, editFields, fallbackTitle = '') {
+  const out = {}
+  for (const field of editFields) {
+    const found = valueAt(metadata, field.from ?? field.id)
+    out[field.id] = String(found ?? (field.required && fallbackTitle ? fallbackTitle : '') ?? '')
   }
+  return out
 }
 
-const POSITION_RE = /^\d+(\.\d+)?$/
-// Mirrors isAsin() in src/main/asin.js — both B-prefixed and numeric
-// (ISBN-style) Audible IDs are valid.
-const ASIN_RE = /^(B[A-Z0-9]{9}|\d{9}[\dX])$/i
+const initialFields = (item, editFields) =>
+  fieldsFrom(item.metadata ?? {}, editFields, item.folderName)
 
-function validate(fields) {
+// A field is wrong when it does not match the shape the type declared, or when
+// it has been filled in without the field it depends on — a series number
+// means nothing without a series.
+function validate(values, editFields) {
   const errors = {}
-  if (fields.seriesPosition && !POSITION_RE.test(fields.seriesPosition.trim())) {
-    errors.seriesPosition = 'Must be a number, e.g. 1 or 2.5'
-  }
-  if (fields.seriesPosition && !fields.seriesName.trim()) {
-    errors.seriesName = 'Needed for a numbered item'
-  }
-  if (fields.asin && !ASIN_RE.test(fields.asin.trim())) {
-    errors.asin = 'Looks like B003P2WO5E or 1478948000'
-  }
-  if (!fields.title.trim()) {
-    errors.title = 'Required'
+  for (const field of editFields) {
+    const value = String(values[field.id] ?? '').trim()
+
+    if (field.required && !value) {
+      errors[field.id] = 'Required'
+      continue
+    }
+    if (value && field.pattern && !new RegExp(field.pattern, 'i').test(value)) {
+      errors[field.id] = field.patternHelp ?? 'Not a valid value'
+      continue
+    }
+    if (value && field.requires && !String(values[field.requires] ?? '').trim()) {
+      errors[field.requires] = field.requiresHelp ?? 'Needed for this'
+    }
   }
   return errors
 }
 
-export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied }) {
-  const [fields, setFields] = useState(() => initialFields(item))
-  const [baseline] = useState(() => initialFields(item))
+export default function EditDrawer({ item, type, libraryId, scanId, onClose, onApplied }) {
+  const editFields = type?.editFields ?? []
+  const [fields, setFields] = useState(() => initialFields(item, editFields))
+  const [baseline] = useState(() => initialFields(item, editFields))
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searching, setSearching] = useState(false)
@@ -53,7 +61,17 @@ export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied
 
   const drawerRef = useRef(null)
 
-  const errors = validate(fields)
+  // A search result summarised the way the review card summarises an item, so
+  // the two read the same and neither knows what it is looking at.
+  const card = type?.card ?? {}
+  const pillFor = r => {
+    const pill = valueAt(r, card.pill)
+    if (!pill) return null
+    const detail = valueAt(r, card.pillDetail?.field)
+    return detail ? `${pill} ${card.pillDetail.prefix ?? ''}${detail}` : String(pill)
+  }
+
+  const errors = validate(fields, editFields)
   const hasErrors = Object.keys(errors).length > 0
   const dirty = Object.keys(fields).some(k => fields[k] !== baseline[k])
 
@@ -95,20 +113,17 @@ export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied
     setSearching(true)
     setSearchError(null)
     const q = searchQuery.trim() || fields.title
-    const res = await window.electron.searchMetadata(libraryId, q, fields.author || null)
+    // What narrows the search beside the title is the type's — an author for a
+    // book, a year for a film.
+    const narrow = type?.searchWith ? (fields[type.searchWith] || null) : null
+    const res = await window.electron.searchMetadata(libraryId, q, narrow)
     setSearching(false)
     setSearchError(res.error)
     setSearchResults(res.results)
   }
 
   function pickResult(r) {
-    setFields({
-      author: r.authors?.[0] ?? '',
-      title: r.title ?? '',
-      seriesName: r.seriesName ?? '',
-      seriesPosition: r.seriesPosition ?? '',
-      asin: r.asin ?? '',
-    })
+    setFields(fieldsFrom(r, editFields))
   }
 
   async function handleApply() {
@@ -141,7 +156,7 @@ export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied
         </div>
 
         <div className="drawer-section">
-          <div className="drawer-label">Search Audible</div>
+          <div className="drawer-label">Search {type?.service ?? 'the provider'}</div>
           <div className="drawer-row">
             <input
               value={searchQuery}
@@ -160,17 +175,19 @@ export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied
           {searchResults && searchResults.length > 0 && (
             <div className="search-results">
               {searchResults.map((r, i) => (
-                <button key={r.asin ?? i} className="search-result" onClick={() => pickResult(r)}>
+                <button key={r[type?.idField] ?? i} className="search-result" onClick={() => pickResult(r)}>
                   <div className="search-result-title">
-                    {r.title}
+                    {valueAt(r, card.title ?? 'title')}
                     {typeof r.matchScore === 'number' && (
                       <span className="search-result-score">{Math.round(r.matchScore * 100)}%</span>
                     )}
                   </div>
                   <div className="search-result-sub">
-                    {r.authors?.[0] ?? '—'}
-                    {r.seriesName ? ` · ${r.seriesName}${r.seriesPosition ? ` #${r.seriesPosition}` : ''}` : ''}
-                    {r.asin ? ` · ${r.asin}` : ''}
+                    {[
+                      valueAt(r, card.byline) ?? '—',
+                      pillFor(r),
+                      type?.idField ? r[type.idField] : null,
+                    ].filter(Boolean).join(' · ')}
                   </div>
                 </button>
               ))}
@@ -181,11 +198,16 @@ export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied
         <div className="drawer-section">
           <div className="drawer-label">Overrides</div>
           <div className="drawer-grid">
-            <Field label="Author"   value={fields.author}         onChange={v => set('author', v)} />
-            <Field label="Title"    value={fields.title}          onChange={v => set('title', v)} error={errors.title} />
-            <Field label="Series"   value={fields.seriesName}     onChange={v => set('seriesName', v)} placeholder="(none)" error={errors.seriesName} />
-            <Field label="Series #" value={fields.seriesPosition} onChange={v => set('seriesPosition', v)} placeholder="(none)" error={errors.seriesPosition} />
-            <Field label="ASIN"     value={fields.asin}           onChange={v => set('asin', v)} placeholder="(none)" error={errors.asin} />
+            {editFields.map(field => (
+              <Field
+                key={field.id}
+                label={field.label}
+                value={fields[field.id] ?? ''}
+                onChange={v => set(field.id, v)}
+                placeholder={field.placeholder}
+                error={errors[field.id]}
+              />
+            ))}
           </div>
         </div>
 

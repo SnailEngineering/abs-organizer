@@ -192,8 +192,10 @@ const names = {
   labels: {
     year: 'year',
     edition: 'edition',
-    id: 'IMDb ID',
+    id: 'provider ID',
     title: 'title',
+    // The core's own component, said the way a movie library would say it.
+    location: 'the shelf it sits on',
   },
 }
 

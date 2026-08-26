@@ -372,12 +372,12 @@ test('session: the fourth metric is the type-specific one, and only when it can 
   assert.equal(card.type.metric.id, 'cachedLookups')
   assert.equal(card.metrics.extra, 1)
 
-  // Movies counts duplicates, which nothing computes yet — a dash beats a
-  // confident zero.
-  session.addLibrary(db, { mediaType: 'movies', rootPath: '/Volumes/CoyoteLake/Movies' })
-  const movies = session.libraryCards(db).find(c => c.type.id === 'movies')
-  assert.equal(movies.metrics.extra, null)
-  assert.equal(movies.state.id, 'coming_soon')
+  // TV counts episodes, which nothing computes yet — a dash beats a confident
+  // zero.
+  session.addLibrary(db, { mediaType: 'tv', rootPath: '/Volumes/CoyoteLake/TV' })
+  const tv = session.libraryCards(db).find(c => c.type.id === 'tv')
+  assert.equal(tv.metrics.extra, null)
+  assert.equal(tv.state.id, 'coming_soon')
   db.close()
 })
 
@@ -456,5 +456,5 @@ test('session: removing the last library leaves no active one pointing at nothin
 test('session: the media type list is what the add flow chooses from', () => {
   const types = session.mediaTypeList()
   assert.deepEqual(types.map(t => t.id), ['audiobooks', 'movies', 'tv', 'music'])
-  assert.equal(types.filter(t => t.status === 'ready').length, 1)
+  assert.equal(types.filter(t => t.status === 'ready').map(t => t.id).join(), 'audiobooks,movies')
 })

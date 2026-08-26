@@ -141,13 +141,10 @@ test('ipc: a library added from the flow comes back as a card', async () => {
   db.close()
 })
 
-test('ipc: the other three types come back as coming soon, never as ready', async () => {
+test('ipc: the types with no phase behind them come back as coming soon', async () => {
   const { db, invoke } = harness()
   const types = await invoke('media:types')
-  assert.deepEqual(
-    types.filter(t => t.status !== 'ready').map(t => t.id),
-    ['movies', 'tv', 'music']
-  )
+  assert.deepEqual(types.filter(t => t.status !== 'ready').map(t => t.id), ['tv', 'music'])
   db.close()
 })
 
@@ -157,8 +154,8 @@ test('ipc: a media type with no scanner behind it cannot be scanned', async () =
   // The home screen offers no Scan button for these; this is the guard behind
   // that, so a stale renderer cannot start something that does not exist.
   const { db, invoke } = harness()
-  const root = tempDir('movies')
-  const { library } = await invoke('libraries:add', { mediaType: 'movies', rootPath: root })
+  const root = tempDir('tv')
+  const { library } = await invoke('libraries:add', { mediaType: 'tv', rootPath: root })
 
   await assert.rejects(() => invoke('library:scan', library.id), /aren't supported yet/)
   db.close()
