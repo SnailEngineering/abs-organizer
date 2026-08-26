@@ -277,6 +277,136 @@ test('ipc: a library can be added, scanned, approved and executed end to end', a
   db.close()
 })
 
+// --- layout ---------------------------------------------------------------
+
+// A scanned library with one series book and one standalone, resolved from the
+// cache so nothing goes over the network. Both shapes matter: the standalone
+// is what proves an empty {series?} drops its folder rather than leaving an
+// empty one behind.
+async function scannedLibrary(invoke, db, { layout } = {}) {
+  const cacheRepo = require('../src/main/db/repo/cache')
+  const cache = cacheRepo.forProvider(db, 'audnexus')
+  const root = tempDir('layout')
+
+  for (const [dir, metadata] of [
+    ['Warbreaker [B003EZYDBO]', {
+      asin: 'B003EZYDBO', title: 'Warbreaker', authors: ['Brandon Sanderson'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    }],
+    ['The Way of Kings [B003P2WO5E]', {
+      asin: 'B003P2WO5E', title: 'The Way of Kings', authors: ['Brandon Sanderson'],
+      seriesName: 'The Stormlight Archive', seriesPosition: '1', coverUrl: null,
+    }],
+  ]) {
+    fs.mkdirSync(path.join(root, 'Books', dir), { recursive: true })
+    fs.writeFileSync(path.join(root, 'Books', dir, '01.m4b'), 'audio')
+    cache.setById(metadata.asin, { metadata })
+  }
+
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'audiobooks', rootPath: root, name: 'Audiobooks',
+  })
+  if (layout !== undefined) await invoke('libraries:update', library.id, { layout })
+
+  const { scanId } = await invoke('library:scan', library.id)
+  let items = []
+  for (let i = 0; i < 300; i++) {
+    items = (await invoke('items:page', scanId, { filter: 'all' })).items
+    if (items.length === 2 && items.every(b => b.proposedRelativePath)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const by = title => items.find(b => b.metadata?.title === title)
+  return { library, scanId, root, byTitle: by }
+}
+
+test('ipc: the library\'s layout is what a scan proposes', async () => {
+  const { db, invoke } = harness()
+  const { byTitle } = await scannedLibrary(invoke, db)
+
+  assert.equal(byTitle('The Way of Kings').proposedRelativePath,
+    path.join('Brandon Sanderson', 'The Stormlight Archive', '01 - The Way of Kings [B003P2WO5E]'))
+  assert.equal(byTitle('Warbreaker').proposedRelativePath,
+    path.join('Brandon Sanderson', 'Warbreaker [B003EZYDBO]'),
+    'no series means no empty series folder')
+  db.close()
+})
+
+test('ipc: choosing a different layout changes what the next scan proposes', async () => {
+  // Phase 5's "done when", end to end.
+  const { db, invoke } = harness()
+  const { byTitle } = await scannedLibrary(invoke, db, { layout: 'flat' })
+
+  assert.equal(byTitle('The Way of Kings').proposedRelativePath,
+    path.join('Brandon Sanderson', 'The Way of Kings [B003P2WO5E]'),
+    'the flat preset files a series book directly under its author')
+  db.close()
+})
+
+test('ipc: a layout written by hand is honoured as written', async () => {
+  const { db, invoke } = harness()
+  const { byTitle } = await scannedLibrary(invoke, db, {
+    layout: '{author}/{series?}/{title}{ [asin]}',
+  })
+
+  assert.equal(byTitle('The Way of Kings').proposedRelativePath,
+    path.join('Brandon Sanderson', 'The Stormlight Archive', 'The Way of Kings [B003P2WO5E]'),
+    'dropping {position} drops the number prefix')
+  db.close()
+})
+
+test('ipc: a layout that cannot render never reaches the database', async () => {
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'audiobooks', rootPath: tempDir('badlayout'),
+  })
+
+  await assert.rejects(() => invoke('libraries:update', library.id, { layout: '{narrator}/{title}' }),
+    /No such token/)
+  await assert.rejects(() => invoke('libraries:update', library.id, { layout: '{author}/Books' }),
+    /last folder/)
+  assert.equal(session.libraryOr(db, library.id).layout, null, 'the library kept the default')
+  db.close()
+})
+
+test('ipc: a layout is previewed against real items from the library', async () => {
+  const { db, invoke } = harness()
+  const { library } = await scannedLibrary(invoke, db)
+
+  const preview = await invoke('layout:preview', library.id, 'flat')
+  assert.equal(preview.error, null)
+  assert.equal(preview.samples.length, 2)
+  assert.ok(
+    preview.samples.some(s => s.to === path.join('Brandon Sanderson', 'The Way of Kings [B003P2WO5E]')),
+    'the preview lays the item out the way the layout being previewed would'
+  )
+  // Deliberately not saved: the preview is what the user is considering, not
+  // what the library is on.
+  assert.equal(session.libraryOr(db, library.id).layout, null)
+  db.close()
+})
+
+test('ipc: previewing a broken pattern explains it rather than throwing', async () => {
+  const { db, invoke } = harness()
+  const { library } = await scannedLibrary(invoke, db)
+
+  const preview = await invoke('layout:preview', library.id, '{author}/{title')
+  assert.match(preview.error, /never closed/)
+  assert.deepEqual(preview.samples, [])
+  db.close()
+})
+
+test('ipc: a library with nothing scanned yet previews without samples', async () => {
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'audiobooks', rootPath: tempDir('unscanned'),
+  })
+
+  const preview = await invoke('layout:preview', library.id, null)
+  assert.equal(preview.error, null)
+  assert.deepEqual(preview.samples, [])
+  db.close()
+})
+
 test('ipc: a library hands the renderer its type, not just its name', async () => {
   // The review screen reads the roles and the words for a diff from here —
   // it is what stops the cards knowing what an audiobook is.

@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('electron', {
   removeLibrary: libraryId => ipcRenderer.invoke('libraries:remove', libraryId),
   ensureLibrary: options => ipcRenderer.invoke('libraries:ensure', options),
   updateLibrary: (libraryId, patch) => ipcRenderer.invoke('libraries:update', libraryId, patch),
+  previewLayout: (libraryId, layout) => ipcRenderer.invoke('layout:preview', libraryId, layout),
 
   openFolderDialog: () => ipcRenderer.invoke('dialog:open-folder'),
 

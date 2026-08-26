@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const mediaTypes = require('../src/main/media')
+const { validate } = require('../src/main/templates')
 
 // The registry every part of the app reaches a media type through. What is
 // pinned here is the interface: the description every type must have, the
@@ -90,6 +91,63 @@ test('media types: a ready type implements the whole interface', () => {
       assert.ok(type.names.order.includes(key), `${type.id}: ${key} is comparable and labelled`)
     }
   }
+})
+
+// --- layouts --------------------------------------------------------------
+
+test('media types: a ready type offers layouts, and every one of them renders', () => {
+  // A preset that fails to validate would break every proposal in a library
+  // the moment someone picked it, and nothing else would catch it.
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    assert.ok(type.templates?.length > 0, `${type.id} offers at least one layout`)
+    assert.ok(type.tokens?.length > 0, `${type.id} says which tokens a pattern may use`)
+
+    for (const token of type.tokens) {
+      assert.equal(typeof token.id, 'string')
+      assert.equal(typeof token.label, 'string', `${type.id}.tokens.${token.id} has a label`)
+    }
+    for (const preset of type.templates) {
+      assert.equal(typeof preset.id, 'string')
+      assert.equal(typeof preset.label, 'string', `${type.id}/${preset.id} has a label`)
+      const check = validate(preset.pattern, type.tokens)
+      assert.equal(check.ok, true, `${type.id}/${preset.id}: ${check.error}`)
+    }
+  }
+})
+
+test('media types: a ready type lays every path role out somewhere', () => {
+  // The diff reads a proposed path as roles — author, series, book. A default
+  // layout that never produces a series folder would leave the diff reporting
+  // a role no proposal can ever fill.
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    const pattern = mediaTypes.patternFor(type, null)
+    assert.equal(pattern.split('/').length, type.roles.length,
+      `${type.id}: the default layout has a folder per role`)
+  }
+})
+
+test('media types: a library with no layout of its own gets the type\'s first preset', () => {
+  const type = mediaTypes.get('audiobooks')
+  assert.equal(mediaTypes.patternFor(type, null), type.templates[0].pattern)
+  assert.equal(mediaTypes.presetFor(type, null), type.templates[0].id)
+})
+
+test('media types: a stored preset id resolves to its pattern', () => {
+  const type = mediaTypes.get('audiobooks')
+  const flat = type.templates.find(t => t.id === 'flat')
+  assert.equal(mediaTypes.patternFor(type, 'flat'), flat.pattern)
+  assert.equal(mediaTypes.presetFor(type, 'flat'), 'flat')
+})
+
+test('media types: anything that is not a preset id is the pattern itself', () => {
+  const type = mediaTypes.get('audiobooks')
+  const own = '{author}/{title}'
+  assert.equal(mediaTypes.patternFor(type, own), own)
+  assert.equal(mediaTypes.presetFor(type, own), null, 'no preset is highlighted for a custom pattern')
+})
+
+test('media types: a type with no layouts yet resolves to nothing rather than guessing', () => {
+  assert.equal(mediaTypes.patternFor(mediaTypes.get('movies'), null), null)
 })
 
 test('media types: a type that cannot scan is refused, not called half-implemented', () => {

@@ -352,6 +352,31 @@ function listForGrouping(db, scanId) {
   }))
 }
 
+// A few identified items spread across a scan, for previewing a layout
+// against real data rather than an invented example.
+//
+// Spread, not the first few alphabetically: four consecutive folders are
+// usually four books by one author, which shows a pattern's series handling
+// not at all. One indexed row per sample, so this stays cheap on a library
+// with eighteen thousand items in it.
+function spread(db, scanId, limit = 4) {
+  const total = db.prepare(
+    'SELECT COUNT(*) AS n FROM item WHERE scan_id = ? AND metadata IS NOT NULL'
+  ).get(scanId)?.n ?? 0
+  if (total === 0) return []
+
+  const take = Math.min(limit, total)
+  const one = db.prepare(
+    `${SELECT} WHERE scan_id = ? AND metadata IS NOT NULL ORDER BY rel_path LIMIT 1 OFFSET ?`
+  )
+  const out = []
+  for (let i = 0; i < take; i++) {
+    const r = one.get(scanId, Math.floor((i * total) / take))
+    if (r) out.push(row(r, []))
+  }
+  return out
+}
+
 // A rescan re-discovers the same folders, and losing the selection every time
 // made reviewing a large library in more than one sitting impossible. Carried
 // approvals are matched on rel_path; preflight still re-checks that the
@@ -370,6 +395,6 @@ module.exports = {
   insertMany, enrichMany, listForScan, getByRelPath, listApproved,
   setApproved, applyEdit, relocate, countForScan,
   counts, page, actionCounts, approveMatching, setApprovedOne,
-  approvedCount, listApprovedItems, listForGrouping, carryApprovals,
+  approvedCount, listApprovedItems, listForGrouping, spread, carryApprovals,
   SAFE_CONFIDENCE,
 }

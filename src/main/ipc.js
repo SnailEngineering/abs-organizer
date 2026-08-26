@@ -10,6 +10,7 @@ const history = require('./history')
 const { findDuplicates } = require('../shared/duplicates.mjs')
 const { backgroundFor } = require('../shared/theme.mjs')
 const mediaTypes = require('./media')
+const templates = require('./templates')
 const cacheRepo = require('./db/repo/cache')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
@@ -26,6 +27,11 @@ const WRITE_BATCH = 25
 // state; three is enough that a rescan which turns out worse than the one it
 // replaced is recoverable, and bounded enough not to matter.
 const KEEP_SCANS = 3
+
+// How many real items the layout preview lays out. Enough to show a series
+// book beside a standalone one without turning settings into a second review
+// screen.
+const PREVIEW_SAMPLES = 4
 
 function registerHandlers(win, db) {
   // Scans are per library and run independently: starting or cancelling one
@@ -82,7 +88,44 @@ function registerHandlers(win, db) {
 
   ipcMain.handle('libraries:ensure', (_, { rootPath, mediaType, options } = {}) =>
     session.ensureLibrary(db, rootPath, { mediaType, options }))
-  ipcMain.handle('libraries:update', (_, libraryId, patch) => session.updateLibrary(db, libraryId, patch))
+  ipcMain.handle('libraries:update', (_, libraryId, patch) => {
+    // A layout reaches the database only once it is known to render. Saving a
+    // pattern that throws would break every proposal on the next scan, with
+    // nothing on screen to say why.
+    if (patch?.layout !== undefined && patch.layout !== null) {
+      const library = session.libraryOr(db, libraryId)
+      const type = mediaTypes.get(library?.mediaType)
+      const check = templates.validate(mediaTypes.patternFor(type, patch.layout), type?.tokens ?? [])
+      if (!check.ok) throw new Error(check.error)
+    }
+    return session.updateLibrary(db, libraryId, patch)
+  })
+
+  // What a layout would do to this library, against real items from its newest
+  // scan. Pure — nothing is written, so the settings screen can call it on
+  // every keystroke while a pattern is being typed.
+  ipcMain.handle('layout:preview', (_, libraryId, layout) => {
+    const library = session.libraryOr(db, libraryId)
+    if (!library) return null
+
+    const type = mediaTypes.get(library.mediaType)
+    const pattern = mediaTypes.patternFor(type, layout)
+    if (!pattern) return { pattern: null, error: null, samples: [] }
+
+    const check = templates.validate(pattern, type.tokens ?? [])
+    if (!check.ok) return { pattern, error: check.error, samples: [] }
+
+    const scan = scansRepo.latest(db, library.id)
+    const root = library.rootPath
+    const samples = (scan ? itemsRepo.spread(db, scan.id, PREVIEW_SAMPLES) : [])
+      .map(r => session.toItem(root, r, type))
+      .map(item => ({
+        from: item.relativePath,
+        to: type.propose(item, item.metadata, root, { pattern }).proposedRelativePath,
+      }))
+
+    return { pattern, error: null, samples }
+  })
   ipcMain.handle('libraries:set-active', (_, libraryId) => {
     session.setActive(db, libraryId)
     return session.activeLibrary(db)

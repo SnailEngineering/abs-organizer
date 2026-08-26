@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import ConfirmButton from './ConfirmButton'
 import SettingsFields from './SettingsFields'
+import LayoutPicker from './LayoutPicker'
 import MediaIcon from './MediaIcon'
 import { scanTime, count } from '../format'
 
@@ -12,6 +13,7 @@ export default function LibrarySettings({ card, onBack, onSaved, onRemoved, onHi
   const [name, setName] = useState(card.name)
   const [rootPath, setRootPath] = useState(card.rootPath)
   const [options, setOptions] = useState(card.options ?? {})
+  const [layout, setLayout] = useState(card.layout ?? null)
   const [rootCheck, setRootCheck] = useState(null)
   const [cacheStats, setCacheStats] = useState(null)
   const [clearing, setClearing] = useState(false)
@@ -41,7 +43,7 @@ export default function LibrarySettings({ card, onBack, onSaved, onRemoved, onHi
         setRootCheck(check)
         if (!check.ok) throw new Error(check.reason)
       }
-      await window.electron.updateLibrary(card.id, { name: name.trim() || card.name, rootPath: rootPath.trim(), options })
+      await window.electron.updateLibrary(card.id, { name: name.trim() || card.name, rootPath: rootPath.trim(), options, layout })
       await onSaved()
     } catch (err) {
       setError(err.message)
@@ -60,6 +62,7 @@ export default function LibrarySettings({ card, onBack, onSaved, onRemoved, onHi
   const dirty =
     name !== card.name ||
     rootPath !== card.rootPath ||
+    layout !== (card.layout ?? null) ||
     JSON.stringify(options) !== JSON.stringify(card.options ?? {})
 
   const cachedTotal = cacheStats
@@ -127,9 +130,10 @@ export default function LibrarySettings({ card, onBack, onSaved, onRemoved, onHi
       <section className="settings-block">
         <h2>Layout</h2>
         <p className="config-hint">
-          {card.type?.label} folders are laid out the one way for now. Choosing between layout
-          presets — and previewing one against a real item — arrives with the template engine.
+          Where this library's folders should end up. Changing it changes what the next scan
+          proposes — nothing already on disk moves until you approve it.
         </p>
+        <LayoutPicker card={card} layout={layout} onChange={setLayout} />
       </section>
 
       {error && <p className="error-msg">{error}</p>}

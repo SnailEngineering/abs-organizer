@@ -115,10 +115,15 @@ function libraryOr(db, libraryId) {
 // render as a "coming soon" card instead of being hardcoded out of the list.
 function describeType(type) {
   if (!type) return null
-  const { id, label, kind, service, status, unit, metric, icon, settings, roles, names, capabilities, idLabel, idField } = type
+  const { id, label, kind, service, status, unit, metric, icon, settings, roles, names, capabilities, idLabel, idField, templates, tokens } = type
   return {
     id, label, kind, service, status, unit, metric, icon, settings, idLabel, idField,
     roles,
+    // The layout presets this type offers and the tokens a hand-written
+    // pattern may use, so the settings screen can offer both without knowing
+    // that an audiobook has a series.
+    templates: templates ?? [],
+    tokens: tokens ?? [],
     // The names of the differences a move would fix, so the review screen can
     // say "fixes author folder, series number" without knowing what an
     // audiobook is. Only a type with a name parser has them.

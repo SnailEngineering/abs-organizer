@@ -790,6 +790,48 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .settings-block .settings-actions { margin-bottom: 0; }
 .settings-actions.left { justify-content: flex-start; }
 
+/* Layout picker
+ *
+ * A preset is a radio in a card. The pattern under each one is shown rather
+ * than hidden behind the label, because it is the thing the preview is
+ * explaining and reading them side by side is how the shapes are told apart.
+ */
+.layout-presets { display: flex; flex-direction: column; gap: 0.5rem; }
+.layout-preset {
+  display: flex; align-items: flex-start; gap: 0.65rem;
+  padding: 0.7rem 0.8rem; cursor: pointer;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
+}
+.layout-preset.chosen { border-color: var(--primary); background: var(--accent-soft); }
+.layout-preset input[type="radio"] { margin-top: 0.15rem; accent-color: var(--primary); }
+.layout-preset-body { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; flex: 1; }
+.layout-preset-label { font-size: 0.85rem; font-weight: 560; }
+.layout-pattern {
+  font-family: var(--mono); font-size: 0.72rem; color: var(--text-muted);
+  overflow-x: auto; white-space: nowrap;
+}
+.layout-input {
+  width: 100%; padding: 0.4rem 0.55rem; margin-top: 0.15rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font-family: var(--mono); font-size: 0.78rem;
+}
+.layout-input:focus { border-color: var(--primary); outline: none; }
+.layout-tokens { display: flex; flex-wrap: wrap; gap: 0.15rem 0.9rem; }
+.layout-token { white-space: nowrap; }
+
+/* The preview: current path above, proposed below, so the eye compares the
+ * ends of two long paths rather than their beginnings. */
+.layout-preview {
+  display: flex; flex-direction: column; gap: 0.55rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg);
+}
+.layout-sample { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; overflow-x: auto; }
+.layout-sample code { font-family: var(--mono); font-size: 0.72rem; white-space: nowrap; }
+.layout-from { color: var(--text-subtle); text-decoration: line-through; }
+.layout-to { color: var(--success); }
+.layout-unchanged { font-size: 0.7rem; color: var(--text-muted); font-style: italic; }
+
 .danger-block { border-color: color-mix(in srgb, var(--danger) 32%, var(--border)); }
 .danger-block h2 { color: var(--danger); }
 .danger-btn { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); color: var(--danger); }
