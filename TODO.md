@@ -85,47 +85,16 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   predicates and asserts the SQL still matches them. A selection survives a rescan (matched on
   `rel_path`, still re-checked by preflight), and each library keeps its newest three scans.
   Measured on the real 1,097-book library: counts 10 ms, page 5 ms, duplicates 14 ms, search 6 ms.
-
-
----
-
-## Phase 3 — The home screen
-
-*Build the mock. This is the first visible change and it's useful on its own.*
-
-- [x] **Theming.** The mocks ship both palettes; the app is dark-only today
-  - [x] Lift the token sets from `design-sprint/mock.css` into `src/renderer/index.css`
-        (`:root` for dark, `[data-theme="light"]` for light) and reconcile with the existing
-        `--surface-2` / `--primary` / `--danger` names used across the components
-  - [x] Theme setting: system / light / dark, persisted in global settings
-  - [x] Set `backgroundColor` on the `BrowserWindow` per theme so launches don't flash
-- [x] `HomeView.jsx` from `design-sprint/home-screen.js`:
-  - [x] Brand mark (the snail SVG) and header
-  - [x] Library cards: media-type icon, display name, service label, root path, status pill,
-        four metrics, and per-card actions
-  - [x] Empty state — no libraries yet, one prominent "Add library"
-  - [x] "Add another library" affordance at the end of the list
-- [x] **Add-library flow:** pick media type → pick root folder → name it → optional provider config.
-      Validate the folder exists and is readable; warn (don't block) if it's already a library root
-- [x] Library card metrics come from one aggregate query per library. Decided set, matching the mock:
-      **item count, issue count, last scanned, and one type-specific metric** (cached lookups for
-      audiobooks, duplicates for movies, episodes for TV, albums for music)
-- [x] Card states: `never scanned`, `scanning`, `needs attention`, `clean`, and
-      **`not configured`** (e.g. Movies with no TMDB key) — the last one matters, TMDB won't work
-      without user input
-- [x] Media types not yet implemented render as **coming soon** cards, driven by a `status` field on
-      the registry entry rather than hardcoded
-- [x] Library settings screen: rename, change root, provider credentials, clear cache, remove
-      library (never touches files on disk — say so in the UI). The layout template is the one
-      thing it can't offer yet: there is no engine behind it until Phase 5
-- [x] Routing in `App.jsx` grows to: `home | library | scanning | executing | summary | history |
-      settings`. No router dependency; the existing `view` state is enough
-- [x] `LibraryConfig.jsx` is gone — the region picker and cache stats are in the per-library
-      settings screen, and the region is now a field the audiobook media type declares rather than
-      a list the renderer holds
-
-**Done when:** the app opens on the home screen, an audiobook library can be added, opened, scanned
-and executed end to end, and the other three types show as coming soon.
+- **Phase 3 — The home screen.** The app opens on a list of library cards, not on one hardcoded
+  path. `src/main/media/types.js` is the presentational half of Phase 4's registry — label, icon,
+  vocabulary, provider, the settings each type declares, and `status`, which is what makes Movies,
+  TV and Music render as "coming soon" rather than being hardcoded out of the list. A card's
+  numbers are one query (`librariesRepo.overview`); whether a scan is in flight is asked of the
+  main process instead, since a crash leaves the row saying `enriching` forever. `LibraryConfig` is
+  gone: the Audible region is a field the audiobook type declares, rendered by the same component
+  that will render a TMDB key, and the cache stats live in per-library settings. `test/ipc.test.js`
+  stubs Electron and walks add → scan → approve → execute over a temp fixture with a seeded cache.
+  Measured on the real library: 1,097 books, 863 needing attention, one card in 10.6 ms.
 
 ---
 
@@ -133,7 +102,10 @@ and executed end to end, and the other three types show as coming soon.
 
 *The refactor. Audiobooks stays the only implementation; the seam is what's being built.*
 
-- [ ] `src/main/media/index.js` — registry keyed by media type id
+- [ ] `src/main/media/index.js` — registry keyed by media type id. Phase 3 left
+      `src/main/media/types.js` holding the descriptive half of every entry (`id`, `label`, `kind`,
+      `service`, `status`, `unit`, `icon`, `provider`, `settings`, and the card's `metric`); this
+      phase adds the behaviour below and folds the two together
 - [ ] Interface each type implements:
 
 ```js
@@ -147,8 +119,10 @@ and executed end to end, and the other three types show as coming soon.
   capabilities: {
     unit: 'folder',                     // 'folder' | 'file'
     renamesFiles: false,                // hard guard, enforced in preflight + executor
-    needsCredentials: false,
   },
+  settings: [{ id, label, type, credential }],  // Phase 3: what the add flow and
+                                        // settings screen render; a `credential`
+                                        // field missing is the `not configured` state
   templates: [{ id, label, pattern }],  // layout presets
   filters: [{ id, label, help, where }],// `where` is the SQL fragment from Phase 2
   detectItem(dir, entries, subdirs, depth),   // → item | 'recurse' | 'skip'
@@ -462,13 +436,12 @@ pipeline by name. Phase 4 is what turns it into a dispatcher over the registry.
 
 Not blocking; worth answering before the phase that needs them.
 
-1. **Display names per library** — the mock shows type names ("Music", "Movies"). Should two movie
-   libraries be distinguishable ("Movies", "Kids Movies")? The schema supports it; the question is
-   whether the add-library flow asks. *(Phase 3 — plan assumes yes, prefilled with the type name)*
-2. **Plex vs Jellyfin** — one organizer with a layout preset each, or separate library kinds? *(Plan
+1. **Plex vs Jellyfin** — one organizer with a layout preset each, or separate library kinds? *(Plan
    assumes one organizer, preset per library. Phase 5.)*
-3. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
-   which is more typing but keeps libraries self-contained. Easy to change.)*
+2. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
+   which is more typing but keeps libraries self-contained. Phase 3 built it that way — the key is a
+   field on the movie and TV types, stored in `library.options`. Revisit if the typing grates.)*
 
 Answered questions are removed as their phase reaches them and the answer goes wherever it is acted
-on. So far: the repo rename moved to Phase 10, and scan retention is three per library.
+on. So far: the repo rename moved to Phase 10, scan retention is three per library, and the add-library
+flow asks for a display name, prefilled with the media type's.

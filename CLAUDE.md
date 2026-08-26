@@ -33,6 +33,12 @@ deliberately and the phase order carries real dependencies.
 Each type owns its own folder-name parsing, provider client, classifications and layout templates.
 The scanner, diff, preflight, executor, move journal and undo are shared and media-agnostic.
 
+`src/main/media/types.js` is where a media type describes itself: its name, icon, vocabulary,
+provider, the settings it needs from the user, and `status` — `ready` | `beta` | `coming-soon`.
+Everything the home screen and the add-library flow show is read from there, so a type the app
+cannot organise yet is a `status` field rather than a special case in the renderer. Phase 4 grows
+the behavioural half (`detectItem`, `identify`, `computeIssues`, `filters`) around the same ids.
+
 ## Audiobooks: target directory structure
 
 ```
@@ -122,6 +128,10 @@ No API key required. Rate-limit politely (1 req/s is fine).
 
 ## App workflow
 
+0. **Home** — the app opens on a card per library: media-type icon, name, root path, a status pill
+   (`never scanned` · `scanning` · `needs attention` · `clean` · `not configured` · `coming soon`)
+   and four metrics. Adding one is: pick a media type, pick its root, name it, fill in whatever the
+   type declares it needs
 1. **Scan** — walk the library root, build a tree of item-level folders
 2. **Classify** — tag each item from its folder name and depth alone. Audiobook classifications are
    `clean`, `needs_number`, `flat_books`, `ep_export`, `duplicate`, `anomaly`. Issues are a separate,
@@ -143,9 +153,15 @@ No API key required. Rate-limit politely (1 req/s is fine).
   capability a media type has to declare, enforced in both preflight and the executor — audiobooks
   will never declare it
 - **Dry run first** — always show the full proposed change list before any fs operation
+- **Removing a library never touches disk** — it forgets the library and its scans. `moves.log`
+  stays next to the library, so past moves survive the removal and can still be undone
 - **Moves log** — `moves.log` (JSON, appended per batch) is written next to each library after every
   run, so moves can be undone even if the app's own database is lost. The log stays authoritative
 - **NAS access** — assumes the library path is locally mounted; no SFTP layer
+- **Theme** — `system` | `light` | `dark`, in global settings. `system` is stored as `system`, so
+  the app keeps following the OS. `src/shared/theme.mjs` is the one place the two background
+  colours live, because the main process has to hand one to the `BrowserWindow` before there is a
+  renderer to ask
 
 ## Storage
 
@@ -163,7 +179,14 @@ The renderer never holds a library. It asks for a page (`items:page`), the filte
 (`items:approve-matching`). The filters live in `src/main/filters.js` as SQL fragments — the same
 fragment answers a tab's count and its list, so the two cannot disagree. Every handler that touches
 library state takes a library id; global settings (theme, concurrency) live in `app_setting` and
-per-library settings (root, region, later credentials and layout) in `library.options`.
+per-library settings in `library.options` — which fields those are is declared by the media type,
+so the Audible region and a TMDB key are rendered by the same component and neither the add flow
+nor the settings screen knows what an audiobook library wants.
+
+The home screen's cards come from `librariesRepo.overview` — one query per library for the newest
+scan, its item count and how many of those items have at least one issue. Whether a scan is
+*running* is not in that query: it lives in the main process's enrichment map, because a crash
+mid-scan would otherwise leave a row saying `enriching` for good.
 
 `moves.log` is a plain append-only file next to each library and stays the authoritative, portable
 undo record: it survives losing the database, or the app. The `move` / `move_batch` tables mirror it
