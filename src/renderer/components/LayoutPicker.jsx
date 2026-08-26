@@ -78,10 +78,10 @@ export default function LayoutPicker({ card, layout, onChange }) {
           <span className="layout-preset-body">
             <span className="layout-preset-label">Something else</span>
             <span className="config-hint">
-              A pattern of your own. <code>/</code> is a folder boundary,
-              <code>{'{name?}'}</code> drops its folder when empty, and text inside the braces
-              — like the space and brackets in <code>{'{ [asin]}'}</code> — disappears along
-              with the value.
+              A pattern of your own. <code>/</code> is a folder boundary and{' '}
+              <code>{'{name?}'}</code> drops its folder when empty. Text <em>inside</em> the
+              braces goes with the value — the brackets in <code>{'{ [asin]}'}</code> vanish for
+              a book with no ASIN, where the same brackets written outside them would not.
             </span>
             <input
               className="layout-input"
@@ -105,7 +105,10 @@ export default function LayoutPicker({ card, layout, onChange }) {
         </p>
       )}
 
-      <LayoutPreview card={card} preview={preview} />
+      <div className="layout-preview-block">
+        <span className="config-label">What that does to your {(card.type?.unit ?? 'items').toLowerCase()}</span>
+        <LayoutPreview card={card} preview={preview} />
+      </div>
     </>
   )
 }

@@ -821,6 +821,7 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 
 /* The preview: current path above, proposed below, so the eye compares the
  * ends of two long paths rather than their beginnings. */
+.layout-preview-block { display: flex; flex-direction: column; gap: 0.4rem; }
 .layout-preview {
   display: flex; flex-direction: column; gap: 0.55rem;
   padding: 0.75rem 0.85rem;
