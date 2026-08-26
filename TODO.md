@@ -111,33 +111,22 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   that swallows unreadable directories, and `capabilities.unit` is `capabilities.moves`, since
   `unit` was already the card's word for one item.
 
+- **Phase 5 — Path templates.** `src/main/templates.js` is the layout engine: token substitution
+  with zero-padding, optional groups that take their whole path segment with them when empty, and
+  literal text inside a group that vanishes with its token. A media type declares its `tokens` and
+  its `templates`; the type says only what one item is worth to each token, and the engine lays it
+  out. `library.layout` holds either a preset id or a pattern of the user's own, resolved by
+  `mediaTypes.patternFor` once per scan and handed to `propose` and `rebuild`. Library settings has
+  a preset picker, a pattern box and a live preview against four real items spread across the newest
+  scan (`itemsRepo.spread`). A layout is validated before it is stored, so one that cannot render
+  never reaches the database. One deviation from the plan as written: the declared pattern is
+  `{position:02 - }{title}`, not `{position:02} - {title}`. The separator has to belong to the
+  number — a standalone book has no position, and the hardcoded builder dropped that `" - "` with
+  it — which makes one rule ("literal text inside a group goes with its token") do the job ` [asin]`
+  already needed, instead of two special cases. The audnexus proposal tests and
+  `test/structure.test.js` pass untouched.
 
 
----
-
-## Phase 5 — Path templates
-
-*Replaces `buildProposal`'s hardcoded layout. Audiobooks benefits immediately.*
-
-- [ ] Template engine: `{author}/{series?}/{position:02} - {title}{ [asin]}`
-  - [ ] Token substitution with padding (`:02`) and optional groups (`?` skips the whole segment
-        when empty)
-  - [ ] Literal text inside a token group is dropped with the token (` [asin]` vanishes when there's
-        no ASIN — matching current behaviour)
-  - [ ] **Sanitize per path segment after substitution**, and sanitize the assembled folder name as a
-        whole exactly as `buildProposal` does today — a separator arriving via a hand-entered ASIN
-        must not become a directory boundary
-- [ ] Presets per media type; per-library override stored in `library.layout`. Phase 4 left the
-      audiobook layout declared as `templates[0].pattern` with nothing reading it yet — this is what
-      makes it real
-- [ ] Live preview in library settings against a real item from the last scan
-- [ ] Port audiobooks onto the engine; `test/structure.test.js` and the audnexus proposal tests must
-      pass untouched
-- [ ] Preserve the `acceptableTitles` / `keepTitle` behaviour — a folder already using either the
-      short or the full official title is left alone
-
-**Done when:** the audiobook layout is expressed as a template, and changing it in settings changes
-the proposals.
 
 ---
 
@@ -398,12 +387,12 @@ pipeline by name. Phase 4 is what turns it into a dispatcher over the registry.
 
 Not blocking; worth answering before the phase that needs them.
 
-1. **Plex vs Jellyfin** — one organizer with a layout preset each, or separate library kinds? *(Plan
-   assumes one organizer, preset per library. Phase 5.)*
-2. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
+1. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
    which is more typing but keeps libraries self-contained. Phase 3 built it that way — the key is a
    field on the movie and TV types, stored in `library.options`. Revisit if the typing grates.)*
 
 Answered questions are removed as their phase reaches them and the answer goes wherever it is acted
-on. So far: the repo rename moved to Phase 10, scan retention is three per library, and the add-library
-flow asks for a display name, prefilled with the media type's.
+on. So far: the repo rename moved to Phase 10, scan retention is three per library, the add-library flow
+asks for a display name prefilled with the media type's, and Plex vs Jellyfin is one organizer with a
+preset per library — Phase 5 made presets data on the media type, so a second convention is a row in
+`templates`, not a second kind of library.

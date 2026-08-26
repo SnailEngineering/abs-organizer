@@ -41,11 +41,37 @@ of them. A type has two halves:
   `ready` | `beta` | `coming-soon`. Every type has this, including the three with no implementation
   behind them, which is what makes them render as "coming soon" rather than being special-cased.
 - **What it does:** `detectItem`, `classifyAll`, `identify`, `propose`, `computeIssues`, its
-  `filters` (SQL fragments over the `item` table), and a parser and comparer for the item folder's
-  own name. Only a `ready` type has these. `mediaTypes.ready(id)` is the single place the app says
-  "that type cannot do this yet".
+  `filters` (SQL fragments over the `item` table), its layout `templates` and `tokens`, and a parser
+  and comparer for the item folder's own name. Only a `ready` type has these. `mediaTypes.ready(id)`
+  is the single place the app says "that type cannot do this yet".
 
 Adding a media type means adding a directory and one line in `media/index.js`.
+
+## Layout templates
+
+Where an item ends up is a pattern, not code. `src/main/templates.js` renders one into path
+segments; the media type supplies the tokens and what one item is worth to each:
+
+```
+{author}/{series?}/{position:02 - }{title}{ [asin]}
+```
+
+- `/` is a folder boundary — one segment per path role
+- `{token:02}` zero-pads a whole number; a decimal position is written as it is
+- `{token?}` drops its **whole segment** when the value is empty, which is why a standalone book
+  gets no empty series folder
+- Literal text **inside** the braces belongs to the token and vanishes with it — ` [asin]` leaves
+  nothing behind for a book with no ASIN. The same characters written outside the braces are
+  literal and stay, so `{title} ({position})` really does produce `Warbreaker ()`. The live preview
+  in library settings exists so that is seen before it is saved
+- Values are sanitized twice: once on their own, and again once the segment is assembled. A
+  separator arriving through a hand-typed ASIN can never become a directory boundary
+
+A media type declares `templates` (presets) and `tokens` (what a pattern may use, with the fallback
+for an empty value). `library.layout` holds a preset id or a pattern of the user's own;
+`mediaTypes.patternFor` resolves it, and a pattern is validated before it is stored, so one that
+cannot render never reaches the database. Adding a Plex or Jellyfin convention is a row in
+`templates`, not a new kind of library.
 
 ## Audiobooks: target directory structure
 
@@ -148,8 +174,9 @@ No API key required. Rate-limit politely (1 req/s is fine).
 3. **Fetch metadata** — query the type's provider (id lookup where an id is embedded in the name,
    title search otherwise), through the shared cache
 4. **Review UI** — a list of proposed changes: current path → new path, with cover art, metadata and
-   a confidence score. The filter tabs, the path roles and the words for what a move fixes all come
-   from the media type over IPC, so the review screen renders a TV library without being changed
+   a confidence score. The filter tabs, the path roles, the layout presets and the words for what a
+   move fixes all come from the media type over IPC, so the review screen renders a TV library
+   without being changed
 5. **Approve / edit / skip** — user acts on each proposal; bulk-approve by filter
 6. **Execute** — move in a single pass, writing a `moves.log` journal alongside the library
 7. **Summary** — what moved, what was skipped, what failed
