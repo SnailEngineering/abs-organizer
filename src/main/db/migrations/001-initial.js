@@ -70,6 +70,7 @@ CREATE TABLE issue (
   code     TEXT NOT NULL,
   severity TEXT NOT NULL,           -- info | warning | error
   label    TEXT NOT NULL,
+  ordinal  INTEGER NOT NULL DEFAULT 0,  -- the order computeIssues emitted them in
   PRIMARY KEY (item_id, code)
 ) WITHOUT ROWID;
 CREATE INDEX issue_code ON issue(code);
