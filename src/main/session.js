@@ -11,12 +11,15 @@ const mediaTypes = require('./media')
 //
 // Settings are split in two. Global settings — theme, concurrency — belong to
 // the app and live in `app_setting`. Everything else is a property of one
-// library: its root, its region, later its provider credentials and layout
-// template. Those live in `library.options`, so a second library cannot
-// inherit or clobber the first one's.
+// library: its root, and whatever its media type declares it needs — an Audible
+// region, a TMDB key. Those live in `library.options`, so a second library
+// cannot inherit or clobber the first one's, and their defaults come from the
+// type rather than from a constant here.
 
 const DEFAULT_LIBRARY_PATH = '/Volumes/CoyoteLake/Audiobooks'
-const DEFAULT_REGION = 'us'
+// The type `ensureLibrary` assumes when the caller does not say. It exists for
+// one caller — the rescan path, which is always rescanning a library that
+// already has a type — and not as a statement about what libraries are.
 const MEDIA_TYPE = 'audiobooks'
 const ACTIVE_LIBRARY = 'active_library_id'
 
@@ -51,7 +54,9 @@ function describeLibrary(library) {
     name: library.name,
     rootPath: library.rootPath,
     layout: library.layout,
-    options: { region: DEFAULT_REGION, ...library.options },
+    // The type's declared defaults underneath whatever this library was given,
+    // so a setting added to a type later reaches libraries created before it.
+    options: { ...mediaTypes.defaultOptions(mediaTypes.get(library.mediaType)), ...library.options },
   }
 }
 
@@ -77,7 +82,7 @@ function ensureLibrary(db, rootPath, { mediaType = MEDIA_TYPE, name, options } =
     mediaType,
     name: name ?? mediaTypes.get(mediaType)?.label ?? mediaType,
     rootPath,
-    options: { region: DEFAULT_REGION, ...options },
+    options: { ...mediaTypes.defaultOptions(mediaTypes.get(mediaType)), ...options },
   })
   if (existing && options) {
     librariesRepo.update(db, library.id, { options: { ...library.options, ...options } })
@@ -342,5 +347,5 @@ module.exports = {
   mediaTypeList, describeTypeFor, libraryCards, addLibrary, removeLibrary,
   currentScan, describeScan, clearScans, scanSummary,
   toItem, toRecord, relativeWithin,
-  DEFAULT_LIBRARY_PATH, DEFAULT_REGION, MEDIA_TYPE, ACTIVE_LIBRARY,
+  DEFAULT_LIBRARY_PATH, MEDIA_TYPE, ACTIVE_LIBRARY,
 }

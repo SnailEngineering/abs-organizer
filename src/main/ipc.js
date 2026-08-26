@@ -146,7 +146,7 @@ function registerHandlers(win, db) {
   // destination, structural diff and issues. Every step is the media type's;
   // the order they happen in is the app's.
   async function enrichItem(item, run, carriedOver) {
-    const { type, cache, libraryPath, region } = run
+    const { type, cache, libraryPath, options } = run
     const identity = type.identityOf?.(item) ?? null
     const cached = (identity && carriedOver.get(identity)) || carriedOver.get(item.relativePath) || null
 
@@ -157,7 +157,7 @@ function registerHandlers(win, db) {
 
     let stale = false
     if (!metadata) {
-      const res = await type.identify(item, cache, { region })
+      const res = await type.identify(item, cache, options)
       metadata = res.metadata
       lookupError = res.error
       matchScore = res.matchScore ?? 0
@@ -235,7 +235,7 @@ function registerHandlers(win, db) {
   async function refreshStale(run, ids) {
     for (const id of ids) {
       if (run.cancelled) break
-      await run.type.refreshById(id, run.cache, { region: run.region })
+      await run.type.refreshById(id, run.cache, run.options)
     }
   }
 
@@ -334,7 +334,9 @@ function registerHandlers(win, db) {
     if (running) running.cancelled = true
 
     const libraryPath = library.rootPath
-    const region = library.options?.region ?? session.DEFAULT_REGION
+    // Whatever this library was configured with — the provider reads what it
+    // declared it needs and ignores the rest.
+    const options = library.options ?? {}
     const carriedOver = carryOverFrom(library.id)
     const previous = scansRepo.latest(db, library.id)
 
@@ -403,7 +405,7 @@ function registerHandlers(win, db) {
     progress('done', `${items.length} ${noun(items.length)} found`, 1)
 
     const run = {
-      libraryId: library.id, scanId, type, cache: cacheFor(type), libraryPath, region,
+      libraryId: library.id, scanId, type, cache: cacheFor(type), libraryPath, options,
       cancelled: false, pending: [], stats: () => ({}),
     }
     enrichments.set(library.id, run)
@@ -512,10 +514,7 @@ function registerHandlers(win, db) {
   function lookupContext(libraryId) {
     const library = session.libraryOr(db, libraryId)
     if (!library) throw new Error('no library')
-    return {
-      type: typeFor(library),
-      options: { region: library.options?.region ?? session.DEFAULT_REGION },
-    }
+    return { type: typeFor(library), options: library.options ?? {} }
   }
 
   ipcMain.handle('metadata:search', async (_, { libraryId, title, author }) => {
