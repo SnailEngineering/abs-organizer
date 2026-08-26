@@ -68,8 +68,8 @@ export default function LibraryConfig({
 
   return (
     <div className="config-view">
-      <h1>ABS Organizer</h1>
-      <p className="subtitle">Scan your AudioBookshelf library and fix folder structure</p>
+      <h1>Snail Wrangler</h1>
+      <p className="subtitle">Scan your audiobook library and fix its folder structure</p>
 
       <div className="path-row">
         <input

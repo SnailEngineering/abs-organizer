@@ -486,7 +486,7 @@ function registerHandlers(win) {
     const stamp = new Date().toISOString().slice(0, 10)
     const result = await dialog.showSaveDialog(win, {
       title: 'Export move plan',
-      defaultPath: `abs-organizer-plan-${stamp}.csv`,
+      defaultPath: `snail-wrangler-plan-${stamp}.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
     })
     if (result.canceled || !result.filePath) return { saved: false }
@@ -510,7 +510,7 @@ function registerHandlers(win) {
       ]),
     ]
     const csv = rows.map(r => r.map(cell).join(',')).join('\n') + '\n'
-    fs.writeFileSync(result.filePath, `# abs-organizer plan — ${session?.libraryPath ?? ''}\n${csv}`)
+    fs.writeFileSync(result.filePath, `# snail-wrangler plan — ${session?.libraryPath ?? ''}\n${csv}`)
     return { saved: true, filePath: result.filePath, count: books.length }
   })
 
