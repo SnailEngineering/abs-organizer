@@ -97,7 +97,9 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
   if (folder.asin) {
     const cached = cache?.getByAsin(folder.asin)
     if (cached?.metadata) {
-      return { metadata: cached.metadata, error: null, fromCache: true, matchScore: 1 }
+      // A stale hit is served straight away; the caller refreshes it behind
+      // the scenes so the next scan is current.
+      return { metadata: cached.metadata, error: null, fromCache: true, matchScore: 1, stale: !!cached.stale }
     }
     if (!cached?.notFound) {
       const res = await fetchByAsin(folder.asin, region)
@@ -124,7 +126,10 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
 
   const cached = cache?.getBySearch(title, author)
   if (cached?.metadata) {
-    return { metadata: cached.metadata, error: null, fromCache: true, matchScore: cached.matchScore ?? 0 }
+    return {
+      metadata: cached.metadata, error: null, fromCache: true,
+      matchScore: cached.matchScore ?? 0, stale: !!cached.stale,
+    }
   }
   if (cached?.notFound) {
     return { metadata: null, error: null, fromCache: true, matchScore: cached.matchScore ?? 0 }

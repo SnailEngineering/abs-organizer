@@ -49,12 +49,14 @@ function registerHandlers(win) {
     let matchScore = cached ? 1 : 0
     let usedApi = false
 
+    let stale = false
     if (!metadata) {
       const res = await audnexus.fetchMetadata(item, metadataCache, { region })
       metadata = res.metadata
       lookupError = res.error
       matchScore = res.matchScore ?? 0
       usedApi = !!metadata && !res.fromCache
+      stale = !!res.stale
     }
 
     if (metadata) {
@@ -77,6 +79,7 @@ function registerHandlers(win) {
         }
       }
       return {
+        stale,
         book: {
           ...proposal,
           proposedRelativePath,
@@ -103,6 +106,7 @@ function registerHandlers(win) {
       issues.push({ code: 'lookup_error', label: `Lookup failed: ${lookupError}`, severity: 'error' })
     }
     return {
+      stale: false,
       book: {
         ...item,
         metadata: null,
@@ -163,10 +167,33 @@ function registerHandlers(win) {
     if (due || enrichment.pendingWrites.size >= FLUSH_MAX_PENDING) flushSession()
   }
 
+  // Refresh entries that were served stale, quietly, after the visible pass
+  // is done. The cache is updated but the current session deliberately is
+  // not: changing a proposal under a user who has already approved it would
+  // trip preflight's "proposal changed since scan" guard. The refreshed data
+  // is there for the next scan.
+  async function refreshStale(asins, region) {
+    let refreshed = 0
+    for (const asin of asins) {
+      if (audnexus.isCancelled()) break
+      const res = await audnexus.fetchByAsin(asin, region)
+      if (res.data) {
+        metadataCache.setByAsin(asin, { metadata: audnexus.normalize(res.data) })
+        refreshed++
+      } else if (res.notFound && res.reason !== 'region_unavailable') {
+        metadataCache.setByAsin(asin, { metadata: null, notFound: true, reason: res.reason })
+      }
+      // A network error leaves the stale entry in place to be retried later.
+    }
+    if (refreshed > 0) metadataCache.save()
+    return refreshed
+  }
+
   async function runEnrichment(libraryPath, region, items, sessionCache) {
     let done = 0
     let apiCalls = 0
     let apiErrors = 0
+    const staleAsins = new Set()
 
     enrichment = {
       libraryPath,
@@ -186,10 +213,11 @@ function registerHandlers(win) {
     for (const item of items) {
       if (audnexus.isCancelled()) break
 
-      const { book, usedApi, lookupError } = await enrichBook(item, libraryPath, region, sessionCache)
+      const { book, usedApi, lookupError, stale } = await enrichBook(item, libraryPath, region, sessionCache)
       done++
       if (usedApi) apiCalls++
       if (lookupError) apiErrors++
+      if (stale && book.metadata?.asin) staleAsins.add(book.metadata.asin)
 
       enrichment.pendingWrites.set(book.path, book)
       if (!win.isDestroyed()) {
@@ -205,6 +233,12 @@ function registerHandlers(win) {
 
     if (!win.isDestroyed()) {
       win.webContents.send('metadata:done', { ...stats, enriching: false })
+    }
+
+    // Not awaited: the library is already usable and this only warms the
+    // cache for next time.
+    if (staleAsins.size > 0 && !audnexus.isCancelled()) {
+      refreshStale(staleAsins, region).catch(() => {})
     }
   }
 

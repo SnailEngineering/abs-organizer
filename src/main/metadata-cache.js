@@ -69,10 +69,25 @@ function fresh(entry) {
   return Date.now() - new Date(entry.fetchedAt).getTime() < MAX_AGE_MS
 }
 
+// Entries past MAX_AGE are returned with `stale: true` rather than withheld.
+// Discarding them turned one rescan after ninety days into a full re-fetch of
+// the entire library, all at once, with nothing to show meanwhile — and a
+// ninety-day-old author and series are almost always still correct. The
+// caller serves the stale answer immediately and refreshes it in the
+// background.
+//
+// A stale *miss* is not served: "Audnexus had no record three months ago" is
+// worth re-asking, and there is nothing to show in the meantime anyway.
+function withStaleness(entry) {
+  if (!entry) return null
+  if (fresh(entry)) return entry
+  if (!entry.metadata) return null
+  return { ...entry, stale: true }
+}
+
 function getByAsin(asin) {
   if (!asin) return null
-  const e = load().byAsin[asin]
-  return fresh(e) ? e : null
+  return withStaleness(load().byAsin[asin])
 }
 
 function setByAsin(asin, entry) {
@@ -86,8 +101,7 @@ function searchKey(title, author) {
 }
 
 function getBySearch(title, author) {
-  const e = load().bySearch[searchKey(title, author)]
-  return fresh(e) ? e : null
+  return withStaleness(load().bySearch[searchKey(title, author)])
 }
 
 function setBySearch(title, author, entry) {
