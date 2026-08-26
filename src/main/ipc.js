@@ -1,4 +1,4 @@
-const { ipcMain, dialog } = require('electron')
+const { ipcMain, dialog, nativeTheme } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const scanner = require('./scanner')
@@ -13,6 +13,7 @@ const history = require('./history')
 const { diffLocation, parseBookFolder } = require('./structure')
 const { compact } = require('./match')
 const { findDuplicates } = require('../shared/duplicates.mjs')
+const { backgroundFor } = require('../shared/theme.mjs')
 const cacheRepo = require('./db/repo/cache')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
@@ -54,7 +55,15 @@ function registerHandlers(win, db) {
   // --- settings and libraries ---------------------------------------------
 
   ipcMain.handle('settings:get', () => session.globalSettings(db))
-  ipcMain.handle('settings:set', (_, patch) => session.saveGlobalSettings(db, patch))
+  ipcMain.handle('settings:set', (_, patch) => {
+    const settings = session.saveGlobalSettings(db, patch)
+    // The window's own background is what paints before the renderer has a
+    // frame. Leaving it behind means the next launch flashes the old theme.
+    if (!win.isDestroyed()) {
+      win.setBackgroundColor(backgroundFor(settings.theme, nativeTheme.shouldUseDarkColors))
+    }
+    return settings
+  })
 
   ipcMain.handle('libraries:list', () => session.listLibraries(db))
   ipcMain.handle('libraries:active', () => session.activeLibrary(db))

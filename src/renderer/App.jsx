@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import useTheme from './useTheme'
 import LibraryConfig from './components/LibraryConfig'
 import ScanView from './components/ScanView'
 import LibraryView from './components/LibraryView'
@@ -11,6 +12,10 @@ import ConfirmMoves from './components/ConfirmMoves'
 // LibraryView, straight from the database.
 
 export default function App() {
+  // Stamps <html data-theme> from the saved setting, and follows the OS while
+  // that setting is `system`.
+  const [theme, setTheme] = useTheme()
+
   const [view, setView] = useState('config')
   const [library, setLibrary] = useState(null)
   const [scan, setScan] = useState(null)

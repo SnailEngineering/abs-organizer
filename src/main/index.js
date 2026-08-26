@@ -1,6 +1,8 @@
-const { app, BrowserWindow, session, shell } = require('electron')
+const { app, BrowserWindow, nativeTheme, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
+const settingsRepo = require('./db/repo/settings')
+const { backgroundFor } = require('../shared/theme.mjs')
 const { migrateLegacyUserData } = require('./user-data-migration')
 const { open } = require('./db')
 const { importLegacyJson } = require('./db/import-json')
@@ -52,14 +54,16 @@ function applySecurityPolicy() {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 }
 
-function createWindow() {
+function createWindow(background) {
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 900,
     minHeight: 600,
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#0f0f1a',
+    // Painted before the renderer has a first frame. Wrong here means a flash
+    // of the other theme on every launch.
+    backgroundColor: background,
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
       contextIsolation: true,
@@ -122,11 +126,20 @@ app.whenReady().then(async () => {
   }
 
   applySecurityPolicy()
-  const win = createWindow()
+  const themeSetting = () => settingsRepo.get(db, 'theme', 'system')
+  const background = () => backgroundFor(themeSetting(), nativeTheme.shouldUseDarkColors)
+
+  const win = createWindow(background())
   registerHandlers(win, db)
 
+  // On `system`, the OS switching theme under a running app has to move the
+  // window's background with it — the renderer follows via matchMedia.
+  nativeTheme.on('updated', () => {
+    if (themeSetting() === 'system' && !win.isDestroyed()) win.setBackgroundColor(background())
+  })
+
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) createWindow(background())
   })
 })
 

@@ -93,12 +93,12 @@ left behind that the rest of the plan depends on is noted here or in the appendi
 
 *Build the mock. This is the first visible change and it's useful on its own.*
 
-- [ ] **Theming.** The mocks ship both palettes; the app is dark-only today
-  - [ ] Lift the token sets from `design-sprint/mock.css` into `src/renderer/index.css`
+- [x] **Theming.** The mocks ship both palettes; the app is dark-only today
+  - [x] Lift the token sets from `design-sprint/mock.css` into `src/renderer/index.css`
         (`:root` for dark, `[data-theme="light"]` for light) and reconcile with the existing
         `--surface-2` / `--primary` / `--danger` names used across the components
-  - [ ] Theme setting: system / light / dark, persisted in global settings
-  - [ ] Set `backgroundColor` on the `BrowserWindow` per theme so launches don't flash
+  - [x] Theme setting: system / light / dark, persisted in global settings
+  - [x] Set `backgroundColor` on the `BrowserWindow` per theme so launches don't flash
 - [ ] `HomeView.jsx` from `design-sprint/home-screen.js`:
   - [ ] Brand mark (the snail SVG) and header
   - [ ] Library cards: media-type icon, display name, service label, root path, status pill,
