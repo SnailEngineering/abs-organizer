@@ -33,11 +33,19 @@ deliberately and the phase order carries real dependencies.
 Each type owns its own folder-name parsing, provider client, classifications and layout templates.
 The scanner, diff, preflight, executor, move journal and undo are shared and media-agnostic.
 
-`src/main/media/types.js` is where a media type describes itself: its name, icon, vocabulary,
-provider, the settings it needs from the user, and `status` — `ready` | `beta` | `coming-soon`.
-Everything the home screen and the add-library flow show is read from there, so a type the app
-cannot organise yet is a `status` field rather than a special case in the renderer. Phase 4 grows
-the behavioural half (`detectItem`, `identify`, `computeIssues`, `filters`) around the same ids.
+`src/main/media/` is the registry — one directory per type, and the core requires nothing under any
+of them. A type has two halves:
+
+- **What it is:** name, icon, the noun for one item, its provider, the settings it needs from the
+  user, its path `roles` (audiobooks are author / series / book), and `status` —
+  `ready` | `beta` | `coming-soon`. Every type has this, including the three with no implementation
+  behind them, which is what makes them render as "coming soon" rather than being special-cased.
+- **What it does:** `detectItem`, `classifyAll`, `identify`, `propose`, `computeIssues`, its
+  `filters` (SQL fragments over the `item` table), and a parser and comparer for the item folder's
+  own name. Only a `ready` type has these. `mediaTypes.ready(id)` is the single place the app says
+  "that type cannot do this yet".
+
+Adding a media type means adding a directory and one line in `media/index.js`.
 
 ## Audiobooks: target directory structure
 
@@ -140,7 +148,8 @@ No API key required. Rate-limit politely (1 req/s is fine).
 3. **Fetch metadata** — query the type's provider (id lookup where an id is embedded in the name,
    title search otherwise), through the shared cache
 4. **Review UI** — a list of proposed changes: current path → new path, with cover art, metadata and
-   a confidence score
+   a confidence score. The filter tabs, the path roles and the words for what a move fixes all come
+   from the media type over IPC, so the review screen renders a TV library without being changed
 5. **Approve / edit / skip** — user acts on each proposal; bulk-approve by filter
 6. **Execute** — move in a single pass, writing a `moves.log` journal alongside the library
 7. **Summary** — what moved, what was skipped, what failed
@@ -149,9 +158,9 @@ No API key required. Rate-limit politely (1 req/s is fine).
 
 - **Never rename or touch files inside a book folder** — ABS uses content hashes to re-identify
   moved folders, so renaming internal files breaks re-identification. Today this holds globally:
-  the executor only ever moves folders. TV and Music will need file renaming, which becomes a
-  capability a media type has to declare, enforced in both preflight and the executor — audiobooks
-  will never declare it
+  the executor only ever moves folders. TV and Music will need file renaming, which is
+  `capabilities.renamesFiles` on a media type — declared, and to be enforced in both preflight and
+  the executor by Phase 7. Audiobooks will never declare it, and the conformance test says so
 - **Dry run first** — always show the full proposed change list before any fs operation
 - **Removing a library never touches disk** — it forgets the library and its scans. `moves.log`
   stays next to the library, so past moves survive the removal and can still be undone
@@ -164,6 +173,9 @@ No API key required. Rate-limit politely (1 req/s is fine).
   renderer to ask
 
 ## Storage
+
+Vocabulary: the core says **item** throughout — `session.toItem`, `ItemCard`, `metadata:item`.
+Audiobook words (book, author, series, ASIN) live inside `media/audiobooks/`.
 
 One SQLite database, `snail-wrangler.db`, in `app.getPath('userData')`, opened once in the main
 process. The renderer never sees it and talks over IPC. `src/main/db/index.js` is the only place

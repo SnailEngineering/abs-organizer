@@ -95,63 +95,23 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   that will render a TMDB key, and the cache stats live in per-library settings. `test/ipc.test.js`
   stubs Electron and walks add → scan → approve → execute over a temp fixture with a seeded cache.
   Measured on the real library: 1,097 books, 863 needing attention, one card in 10.6 ms.
+- **Phase 4 — The media-type registry.** `src/main/media/index.js` is the seam: one directory per
+  type, and the core requires nothing under any of them. Audiobooks is still the only
+  implementation; movies, tv and music describe themselves and are refused by
+  `mediaTypes.ready()`, which is the one place "that type cannot do this yet" is said. A type
+  supplies `detectItem`, `classifyAll`, `identify`, `propose`, `computeIssues`, its `filters` (the
+  SQL fragments from Phase 2), its path `roles`, and a parser and comparer for the item folder's own
+  name. The scanner keeps the walk, the depth guard and the skip reporting; `structure.js` keeps the
+  diff but no longer knows what a segment means; preflight asks the type whether a directory is
+  itself an item, and refuses to run without an answer rather than defaulting the guard open.
+  `book` became `item` through the core, the IPC channels and the renderer — `metadata:book` is
+  `metadata:item`, `audnexus:search` is `metadata:search`, `BookCard` is `ItemCard` — and `PathDiff`
+  renders whatever roles the type names. Nothing user-visible changed. Two deviations from the plan
+  as written: `detectItem` takes one named-argument object so the scanner can lend it the `readDir`
+  that swallows unreadable directories, and `capabilities.unit` is `capabilities.moves`, since
+  `unit` was already the card's word for one item.
 
----
 
-## Phase 4 — The media-type registry
-
-*The refactor. Audiobooks stays the only implementation; the seam is what's being built.*
-
-- [ ] `src/main/media/index.js` — registry keyed by media type id. Phase 3 left
-      `src/main/media/types.js` holding the descriptive half of every entry (`id`, `label`, `kind`,
-      `service`, `status`, `unit`, `icon`, `provider`, `settings`, and the card's `metric`); this
-      phase adds the behaviour below and folds the two together
-- [ ] Interface each type implements:
-
-```js
-{
-  id: 'audiobooks',
-  label: 'Audiobooks',
-  service: 'Audible metadata',
-  status: 'ready',                      // 'ready' | 'beta' | 'coming-soon'
-  icon: '<path …/>',
-  roles: ['author', 'series', 'book'],  // names the path components for the diff UI
-  capabilities: {
-    unit: 'folder',                     // 'folder' | 'file'
-    renamesFiles: false,                // hard guard, enforced in preflight + executor
-  },
-  settings: [{ id, label, type, credential }],  // Phase 3: what the add flow and
-                                        // settings screen render; a `credential`
-                                        // field missing is the `not configured` state
-  templates: [{ id, label, pattern }],  // layout presets
-  filters: [{ id, label, help, where }],// `where` is the SQL fragment from Phase 2
-  detectItem(dir, entries, subdirs, depth),   // → item | 'recurse' | 'skip'
-  identify(item, cache, opts),                // → { metadata, matchScore }
-  computeIssues(item, metadata, diff),        // → issues[]
-}
-```
-
-- [ ] Move audiobook-specific code under `src/main/media/audiobooks/`:
-      `audnexus.js`, `audible.js`, `asin.js`, `classifier.js`, `issues.js`, and the audio-extension
-      / disc-set rules currently living in `scanner.js`
-- [ ] **Generalise the scanner.** `scanner.js` keeps the iterative async walk, the `MAX_DEPTH` guard,
-      the `skipped` reporting and the progress callback; the "is this a book?" decision moves out to
-      `detectItem`. The disc-set detection (`DISC_PART_RE`, `isDiscSet`) is audiobook logic and goes
-      with it
-- [ ] **Vocabulary rename** in the core: `book` → `item` throughout `ipc.js`, `preflight.js`,
-      `executor.js`, `structure.js`, `history.js`, the IPC channel names (`metadata:book` →
-      `metadata:item`) and the renderer (`BookCard` → `ItemCard`). Audiobook words stay inside the
-      audiobook plugin
-- [ ] `structure.js` becomes role-driven: `describeLocation` takes the `roles` array instead of
-      hardcoding author/series/book. The `## - Title [ASIN]` parsing moves into the audiobook plugin
-      as its own name parser
-- [ ] Renderer reads `filters`, `roles` and labels from the registry over IPC — `LibraryView`'s
-      `FILTERS` array and `PathDiff`'s component labels stop being audiobook-specific
-- [ ] Conformance test: every registered type implements the full interface with the right shapes
-- [ ] Re-point the existing tests at their new module paths; **the 147 assertions should survive
-      essentially unchanged** — if one has to be weakened, the abstraction is wrong
-
-**Done when:** nothing user-visible has changed, and adding a media type means adding a directory.
 
 ---
 
@@ -167,7 +127,9 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   - [ ] **Sanitize per path segment after substitution**, and sanitize the assembled folder name as a
         whole exactly as `buildProposal` does today — a separator arriving via a hand-entered ASIN
         must not become a directory boundary
-- [ ] Presets per media type; per-library override stored in `library.layout`
+- [ ] Presets per media type; per-library override stored in `library.layout`. Phase 4 left the
+      audiobook layout declared as `templates[0].pattern` with nothing reading it yet — this is what
+      makes it real
 - [ ] Live preview in library settings against a real item from the last scan
 - [ ] Port audiobooks onto the engine; `test/structure.test.js` and the audnexus proposal tests must
       pass untouched
