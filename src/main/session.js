@@ -5,6 +5,7 @@ const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
 const cacheRepo = require('./db/repo/cache')
 const mediaTypes = require('./media')
+const { diffVocabulary } = require('./structure')
 
 // Library and scan state, and the translation between a database row and the
 // object shape the renderer works in.
@@ -127,8 +128,8 @@ function describeType(type) {
     // The names of the differences a move would fix, so the review screen can
     // say "fixes author folder, series number" without knowing what an
     // audiobook is. Only a type with a name parser has them.
-    diffLabels: names ? { ...Object.fromEntries(roles.slice(0, -1).map(r => [r.id, r.label])), ...names.labels } : {},
-    diffOrder: names ? [...roles.slice(0, -1).map(r => r.id), ...names.order] : [],
+    diffLabels: diffVocabulary(type).labels,
+    diffOrder: diffVocabulary(type).order,
     capabilities,
   }
 }

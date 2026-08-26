@@ -422,7 +422,8 @@ test('ipc: a library hands the renderer its type, not just its name', async () =
   for (const key of type.diffOrder) {
     assert.equal(typeof type.diffLabels[key], 'string', `${key} has a label`)
   }
-  assert.deepEqual(type.diffOrder, ['author', 'series', 'number', 'asin', 'padding', 'title'])
+  // `location` is the core's own: a move no role of the type's accounts for.
+  assert.deepEqual(type.diffOrder, ['author', 'series', 'location', 'number', 'asin', 'padding', 'title'])
   db.close()
 })
 

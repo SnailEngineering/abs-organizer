@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 
-const { diffLocation: diffFor, describeDiff: describeFor, sameNumber } = require('../src/main/structure')
+const { diffLocation: diffFor, describeDiff: describeFor, diffVocabulary, sameNumber } = require('../src/main/structure')
 const { parseBookFolder, hasSeriesNumber } = require('../src/main/media/audiobooks/folder-name')
 const audiobooks = require('../src/main/media/audiobooks')
 
@@ -140,4 +140,52 @@ test('diffLocation: restyling a bracketed number is a style change, not a retitl
   assert.equal(d.title, false, 'the title is unchanged once the prefix is read')
   assert.equal(d.padding, true, 'but the numbering style differs')
   assert.equal(d.structural, false)
+})
+
+// --- a move no role explains ---------------------------------------------
+
+test('diffLocation: an author change is reported once, as an author', () => {
+  // `location` exists for moves the type's roles cannot describe. An audiobook
+  // has roles for every level, so it should never be the one reporting them.
+  const d = diffLocation(
+    rel('Brent Weeks', 'Shadow\'s Edge'),
+    rel('Brandon Sanderson', 'Shadow\'s Edge')
+  )
+  assert.equal(d.author, true)
+  assert.equal(d.location, false, 'the author already said it')
+})
+
+test('diffLocation: a book that gains a series folder says series, not location', () => {
+  const d = diffLocation(
+    rel('Brent Weeks', 'Shadow\'s Edge'),
+    rel('Brent Weeks', 'Night Angel', 'Shadow\'s Edge')
+  )
+  assert.equal(d.series, true)
+  assert.equal(d.location, false)
+})
+
+test('diffLocation: a folder nested past every role is still a move', () => {
+  // Three roles, four segments: the extra level belongs to no role, so without
+  // `location` this book differs in nothing and is reported as correctly filed.
+  const d = diffLocation(
+    rel('Brandon Sanderson', 'The Stormlight Archive', 'Extras', '01 - The Way of Kings'),
+    rel('Brandon Sanderson', 'The Stormlight Archive', '01 - The Way of Kings')
+  )
+  assert.equal(d.location, true)
+  assert.equal(d.changed, true)
+  assert.equal(d.structural, true, 'being in the wrong place is never cosmetic')
+})
+
+test('describeDiff: a location change has a word for it', () => {
+  const d = diffLocation(
+    rel('Brandon Sanderson', 'The Stormlight Archive', 'Extras', '01 - The Way of Kings'),
+    rel('Brandon Sanderson', 'The Stormlight Archive', '01 - The Way of Kings')
+  )
+  assert.deepEqual(describeFor(d, audiobooks), ['location'])
+})
+
+test('diffVocabulary: location sits with the containers, ahead of the name', () => {
+  const { order, labels } = diffVocabulary(audiobooks)
+  assert.deepEqual(order, ['author', 'series', 'location', 'number', 'asin', 'padding', 'title'])
+  for (const key of order) assert.equal(typeof labels[key], 'string', `${key} has a label`)
 })

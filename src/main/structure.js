@@ -37,12 +37,22 @@ function describeLocation(relativePath, { roles, names }) {
   const containers = roles.slice(0, -1)
   const folderName = segments[segments.length - 1] ?? ''
 
-  const out = { folderName }
+  const out = {
+    folderName,
+    // Everything above the item, kept whole. The roles below name the parts of
+    // it a type has words for; this is what catches the rest.
+    containerPath: segments.slice(0, -1).join(path.sep),
+  }
   containers.forEach((role, i) => {
     out[role.id] = segments.length >= i + 2 ? segments[i] : null
   })
   return { ...out, ...names.parse(folderName) }
 }
+
+// The word for "somewhere else entirely", when no role of the type's own
+// accounts for it. A type can say it better — a movie sits on a shelf, not in
+// a location — through `names.labels.location`.
+const LOCATION = 'location'
 
 // Returns which components differ, plus two summary flags:
 //   structural — the item is in the wrong place, or its number/id is wrong
@@ -58,10 +68,19 @@ function diffLocation(currentRelative, proposedRelative, type) {
   for (const role of containers) parts[role.id] = a[role.id] !== b[role.id]
   Object.assign(parts, names.compare(a, b))
 
-  // Being in the wrong container is always structural; which parts of the
-  // *name* are is the type's call.
+  // A move the type's own roles do not explain. A media type with one role —
+  // a movie, which belongs directly under the library root — has no container
+  // to compare, so without this a film sitting on a genre shelf would differ
+  // in nothing and be reported as needing no move at all. Suppressed when a
+  // role already accounts for it, so an audiobook changing author folder is
+  // still reported once, as an author.
+  parts[LOCATION] = a.containerPath !== b.containerPath && !containers.some(role => parts[role.id])
+
+  // Being somewhere other than where you belong is always structural; which
+  // parts of the *name* are is the type's call.
   const structural =
-    containers.some(role => parts[role.id]) || names.structural.some(key => parts[key])
+    containers.some(role => parts[role.id]) || parts[LOCATION] ||
+    names.structural.some(key => parts[key])
   const any = Object.values(parts).some(Boolean)
 
   return {
@@ -82,10 +101,28 @@ function describeDiff(diff, { roles, names }) {
   for (const role of roles.slice(0, -1)) {
     if (diff[role.id]) out.push(role.label)
   }
+  if (diff[LOCATION]) out.push(names.labels?.[LOCATION] ?? LOCATION)
   for (const key of names.order) {
     if (diff[key]) out.push(names.labels[key])
   }
   return out
 }
 
-module.exports = { describeLocation, diffLocation, describeDiff, sameNumber }
+// The order the reasons for a move are listed in, and the word for each, as the
+// renderer needs them. `location` is the core's own and sits with the
+// containers, because being in the wrong place matters more than being called
+// the wrong thing.
+function diffVocabulary({ roles, names }) {
+  if (!names) return { order: [], labels: {} }
+  const containers = roles.slice(0, -1)
+  return {
+    order: [...containers.map(r => r.id), LOCATION, ...names.order],
+    labels: {
+      ...Object.fromEntries(containers.map(r => [r.id, r.label])),
+      [LOCATION]: names.labels?.[LOCATION] ?? LOCATION,
+      ...names.labels,
+    },
+  }
+}
+
+module.exports = { describeLocation, diffLocation, describeDiff, diffVocabulary, sameNumber, LOCATION }
