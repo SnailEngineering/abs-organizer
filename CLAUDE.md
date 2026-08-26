@@ -155,8 +155,15 @@ process. The renderer never sees it and talks over IPC. `src/main/db/index.js` i
 `PRAGMA user_version`; `db/repo/*` is one module per table group.
 
 Paths are stored relative to `library.root_path`, so remounting the NAS elsewhere does not
-invalidate a scan. `src/main/session.js` composes the legacy "session" object the renderer expects
-out of the library, its latest scan and its items — Phase 2 replaces that with paged queries.
+invalidate a scan. `src/main/session.js` answers "which library, which scan" and translates a row
+into the object shape the renderer works in.
+
+The renderer never holds a library. It asks for a page (`items:page`), the filter counts
+(`items:counts`) and the duplicate groups (`items:duplicates`), and bulk selection is one statement
+(`items:approve-matching`). The filters live in `src/main/filters.js` as SQL fragments — the same
+fragment answers a tab's count and its list, so the two cannot disagree. Every handler that touches
+library state takes a library id; global settings (theme, concurrency) live in `app_setting` and
+per-library settings (root, region, later credentials and layout) in `library.options`.
 
 `moves.log` is a plain append-only file next to each library and stays the authoritative, portable
 undo record: it survives losing the database, or the app. The `move` / `move_batch` tables mirror it

@@ -74,35 +74,18 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   wrapper, the migrations and one repo per table group; `src/main/db/import-json.js` folds an
   existing install's three JSON files in once, guarded by an `app_setting` marker written in the
   same transaction as the rows. `src/main/session.js` composes the legacy session object the
-  renderer still expects — **Phase 2 is what replaces it.** Verified against the real install:
-  1,097 items, every field identical to the original `session.json`.
+  renderer still expects — Phase 2 replaced that with paged queries; the module remains as the
+  library/scan lookup and the row-to-book translation. Verified against the real install: 1,097
+  items, every field identical to the original `session.json`.
+- **Phase 2 — Multi-library data model.** Every handler takes a library id; scans, roots and regions
+  are per library. The review screen reads a page at a time: `items:page`, `items:counts`,
+  `items:action-counts`, `items:duplicates`, and bulk approve as `items:approve-matching`. The
+  filters are SQL fragments in `src/main/filters.js` — **one fragment per filter, used for both the
+  tab count and the list**, so the two cannot disagree; `test/filters.test.js` holds the old JS
+  predicates and asserts the SQL still matches them. A selection survives a rescan (matched on
+  `rel_path`, still re-checked by preflight), and each library keeps its newest three scans.
+  Measured on the real 1,097-book library: counts 10 ms, page 5 ms, duplicates 14 ms, search 6 ms.
 
----
-
-## Phase 2 — Multi-library data model
-
-*Still audiobooks-only in the UI, but nothing in the core assumes a single library any more.*
-
-- [ ] Every IPC handler that touches library state takes a `libraryId`
-- [ ] `settings:get`/`settings:set` split into **global** (theme, concurrency) and **per-library**
-      (root path, region, provider credentials, layout template)
-- [ ] Scans are per library. Scanning Music must not disturb an Audiobooks scan in progress or at rest
-- [ ] Keep the last **3** scans per library, pruned on scan completion *(confirmed with the user)*
-- [ ] Approvals carry across rescans by `rel_path`; preflight still re-validates that the proposal is
-      unchanged, so a carried-over approval can never execute a stale proposal
-- [ ] **Move counting and filtering into SQL.** The renderer stops holding the whole library:
-  - [ ] `items:counts(scanId)` → one row of filter counts from `GROUP BY` over `issue`
-  - [ ] `items:page(scanId, filter, query, limit, offset)` → the visible slice only
-  - [ ] Keep the `FILTERS` semantics identical; each filter becomes a `WHERE` fragment
-  - [ ] `LibraryView.jsx` switches to paged/windowed rendering. This is the change that makes an
-        18,000-item music library viable, so it is worth doing here rather than retrofitting later
-  - [ ] Duplicate grouping (`shared/duplicates.mjs`) needs a scan-wide query, not a page — expose it
-        as its own IPC call returning just the groups
-- [ ] Keyboard triage (`useListNavigation.js`) must keep working across page boundaries
-- [ ] Tests: per-library isolation, filter SQL matches the old JS predicates for a fixture library
-
-**Done when:** two libraries can exist in the DB simultaneously with independent scans, and the
-audiobook UI is driven entirely by paged queries.
 
 ---
 
@@ -467,8 +450,9 @@ From the earlier analysis, revisited against the current tree:
 | Machinery generic, vocabulary specific | ~1,600 | `structure`, `match`, `preflight`, `LibraryView`, `BookCard`, `PathDiff`, `EditDrawer`, `ConfirmMoves` |
 | Genuinely audiobook-only | ~1,550 | `audnexus`, `audible`, `asin`, `classifier`, `issues`, the scanner's audio rules, and the coupling concentrated in `ipc.js` |
 
-`ipc.js` is 584 lines and is where the coupling actually lives. Phases 1, 2 and 4 each take a bite
-out of it; expect it to end up a thin dispatcher over the repos and the registry.
+`ipc.js` is where the coupling actually lives. Phases 1 and 2 have each taken a bite out of it —
+storage and queries are behind the repos now — but it is still the file that knows the audiobook
+pipeline by name. Phase 4 is what turns it into a dispatcher over the registry.
 
 ---
 
