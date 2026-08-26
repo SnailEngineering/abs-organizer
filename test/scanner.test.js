@@ -4,7 +4,9 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 
-const { scan, extractAsin, isDiscPartName } = require('../src/main/scanner')
+const { scan } = require('../src/main/scanner')
+const { detectItem, isDiscPartName } = require('../src/main/media/audiobooks/detect')
+const { extractAsin } = require('../src/main/media/audiobooks/asin')
 
 function makeLibrary(spec) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'abs-scan-'))
@@ -17,7 +19,8 @@ function makeLibrary(spec) {
 }
 
 async function relPaths(root) {
-  const { books, skipped } = await scan(root)
+  // The walk is shared; what counts as a book is the audiobook type's answer.
+  const { items: books, skipped } = await scan(root, { detectItem })
   return {
     books: books.map(b => b.relativePath).sort(),
     skipped: skipped.map(s => `${s.relativePath}: ${s.reason}`).sort(),

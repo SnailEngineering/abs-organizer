@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs')
 const scanner = require('./scanner')
 const classifier = require('./media/audiobooks/classifier')
+const audiobookDetect = require('./media/audiobooks/detect')
 const audnexus = require('./media/audiobooks/audnexus')
 const executor = require('./executor')
 const session = require('./session')
@@ -361,7 +362,8 @@ function registerHandlers(win, db) {
       win.webContents.send('scan:progress', { libraryId: library.id, phase, message, progress: value })
 
     progress('scanning', 'Walking library…', 0.05)
-    const { books: folders, skipped } = await scanner.scan(libraryPath, {
+    const { items: folders, skipped } = await scanner.scan(libraryPath, {
+      detectItem: audiobookDetect.detectItem,
       onProgress: ({ visited, found }) => {
         progress('scanning', `Walking library — ${found} book${found !== 1 ? 's' : ''} in ${visited} folders…`, 0.05)
       },
@@ -595,10 +597,12 @@ function registerHandlers(win, db) {
     // executed. Preflight rejects any whose proposal has moved on since the
     // user confirmed it.
     const trusted = {
-      books: itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(libraryPath, item)),
+      items: itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(libraryPath, item)),
     }
 
-    const checks = preflight(approved, trusted, libraryPath)
+    const checks = preflight(approved, trusted, libraryPath, {
+      looksLikeItemFolder: audiobookDetect.looksLikeItemFolder,
+    })
     const passing = approved.filter((_, i) => checks[i].ok)
     const batchId = passing.length > 0 ? executor.planBatch(libraryPath, passing) : null
 

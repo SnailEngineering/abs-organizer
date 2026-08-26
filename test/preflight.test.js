@@ -3,7 +3,13 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
-const { preflight } = require('../src/main/preflight')
+const { preflight: check } = require('../src/main/preflight')
+const { looksLikeItemFolder } = require('../src/main/media/audiobooks/detect')
+
+// Preflight is media-agnostic apart from one question — "is this directory
+// itself an item?" — which it asks the media type. These fixtures are
+// audiobooks, so it is the audiobook answer that is handed in.
+const preflight = (approved, trusted, root) => check(approved, trusted, root, { looksLikeItemFolder })
 
 function tmpRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'abs-pre-'))
@@ -17,7 +23,7 @@ test('preflight: passes a clean move', () => {
   const to = path.join(root, 'Author', 'New Name [B0XX]')
   mkdir(from)
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const out = preflight(approved, session, root)
   assert.equal(out[0].ok, true)
 })
@@ -27,7 +33,7 @@ test('preflight: rejects items not in saved session', () => {
   const from = path.join(root, 'A', 'Old')
   mkdir(from)
   const approved = [{ path: from, proposedPath: path.join(root, 'A', 'New') }]
-  const session = { books: [] }
+  const session = { items: [] }
   const out = preflight(approved, session, root)
   assert.equal(out[0].ok, false)
   assert.match(out[0].reason, /not in current session/)
@@ -38,7 +44,7 @@ test('preflight: rejects when proposed path drifted from session', () => {
   const from = path.join(root, 'A', 'Old')
   mkdir(from)
   const approved = [{ path: from, proposedPath: path.join(root, 'A', 'Renderer-said') }]
-  const session = { books: [{ path: from, proposedPath: path.join(root, 'A', 'Server-said') }] }
+  const session = { items: [{ path: from, proposedPath: path.join(root, 'A', 'Server-said') }] }
   const out = preflight(approved, session, root)
   assert.equal(out[0].ok, false)
   assert.match(out[0].reason, /changed since scan/)
@@ -50,7 +56,7 @@ test('preflight: rejects destination outside library root', () => {
   const to = path.join(root, '..', 'escape')
   mkdir(from)
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const out = preflight(approved, session, root)
   assert.equal(out[0].ok, false)
   assert.match(out[0].reason, /outside library root/)
@@ -61,7 +67,7 @@ test('preflight: rejects when source missing on disk', () => {
   const from = path.join(root, 'A', 'GhostFolder')
   const to = path.join(root, 'A', 'Newer')
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const out = preflight(approved, session, root)
   assert.equal(out[0].ok, false)
   assert.match(out[0].reason, /no longer exists/)
@@ -73,7 +79,7 @@ test('preflight: rejects when destination already exists', () => {
   const to = path.join(root, 'A', 'Existing')
   mkdir(from); mkdir(to)
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const out = preflight(approved, session, root)
   assert.equal(out[0].ok, false)
   assert.match(out[0].reason, /already exists/)
@@ -89,7 +95,7 @@ test('preflight: rejects two approved moves with the same destination', () => {
     { path: fromA, proposedPath: to },
     { path: fromB, proposedPath: to },
   ]
-  const session = { books: [
+  const session = { items: [
     { path: fromA, proposedPath: to },
     { path: fromB, proposedPath: to },
   ] }
@@ -125,7 +131,7 @@ test('preflight: refuses to nest a book inside an existing book folder', () => {
   const to = pathx.join(root, 'Will Wight', 'Cradle', '01 - Unsouled')
 
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const [result] = preflight(approved, session, root)
 
   assert.equal(result.ok, false)
@@ -142,7 +148,7 @@ test('preflight: refuses when a folder on the destination path is itself moving'
     { path: from, proposedPath: to },
     { path: cradle, proposedPath: pathx.join(root, 'Will Wight', 'Cradle Book [B00XXXXXXX]') },
   ]
-  const session = { books: approved.map(a => ({ path: a.path, proposedPath: a.proposedPath })) }
+  const session = { items: approved.map(a => ({ path: a.path, proposedPath: a.proposedPath })) }
   const [result] = preflight(approved, session, root)
 
   assert.equal(result.ok, false)
@@ -156,7 +162,7 @@ test('preflight: allows a destination whose ancestors are plain series folders',
   const to = pathx.join(root, 'Will Wight', 'Cradle', '01 - Unsouled')
 
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   assert.deepEqual(preflight(approved, session, root)[0], { ok: true })
 })
 
@@ -166,7 +172,7 @@ test('preflight: refuses to move a folder inside itself', () => {
   const to = pathx.join(from, 'nested')
 
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const [result] = preflight(approved, session, root)
 
   assert.equal(result.ok, false)
@@ -181,7 +187,7 @@ test('preflight: refuses when a file blocks the destination path', () => {
   const to = pathx.join(root, 'Author', 'Series', '01 - Book')
 
   const approved = [{ path: from, proposedPath: to }]
-  const session = { books: [{ path: from, proposedPath: to }] }
+  const session = { items: [{ path: from, proposedPath: to }] }
   const [result] = preflight(approved, session, root)
 
   assert.equal(result.ok, false)

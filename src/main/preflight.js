@@ -2,19 +2,23 @@ const fs = require('fs')
 const path = require('path')
 const { isInsideRoot } = require('./paths')
 
-// Validate a batch of proposed moves against the saved session and disk state
+// Validate a batch of proposed moves against the saved scan and disk state
 // before any fs op runs. Returns results parallel to the input: passing items
 // have { ok: true }, failures have { ok: false, reason }. The caller skips
 // failures and moves the rest.
+//
+// Every check here is media-agnostic but one: whether a directory on the
+// destination path is itself an item. What makes a folder an item is the media
+// type's answer, so it is asked for rather than assumed — the file reading
+// stays here, the rule comes from the type.
 
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.aac', '.ogg', '.flac', '.wav', '.opus'])
-
-function looksLikeBookFolder(dir) {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true })
-      .some(e => e.isFile() && AUDIO_EXTENSIONS.has(path.extname(e.name).toLowerCase()))
-  } catch {
-    return false
+function itemFolderTest(looksLikeItemFolder) {
+  return dir => {
+    try {
+      return !!looksLikeItemFolder(fs.readdirSync(dir, { withFileTypes: true }))
+    } catch {
+      return false
+    }
   }
 }
 
@@ -32,11 +36,18 @@ function ancestorsWithin(to, libraryPath) {
   return out
 }
 
-function preflight(approved, session, libraryPath) {
+function preflight(approved, trusted, libraryPath, { looksLikeItemFolder } = {}) {
+  if (typeof looksLikeItemFolder !== 'function') {
+    // Not a default: without it the nesting guard below would quietly pass
+    // everything, which is the one failure mode that puts a book inside
+    // another book.
+    throw new Error('preflight needs the media type\'s looksLikeItemFolder')
+  }
   if (!libraryPath) {
     return approved.map(() => ({ ok: false, reason: 'no library path in session' }))
   }
-  const bySessionPath = new Map((session?.books ?? []).map(b => [b.path, b]))
+  const isItemFolder = itemFolderTest(looksLikeItemFolder)
+  const byTrustedPath = new Map((trusted?.items ?? []).map(i => [i.path, i]))
   const destCounts = new Map()
   const sources = new Set()
   for (const p of approved) {
@@ -50,9 +61,9 @@ function preflight(approved, session, libraryPath) {
     const from = p?.path
     const to = p?.proposedPath
 
-    const trusted = bySessionPath.get(from)
-    if (!trusted) return { ok: false, reason: 'not in current session' }
-    if (trusted.proposedPath !== to) return { ok: false, reason: 'proposal changed since scan' }
+    const known = byTrustedPath.get(from)
+    if (!known) return { ok: false, reason: 'not in current session' }
+    if (known.proposedPath !== to) return { ok: false, reason: 'proposal changed since scan' }
     if (!to || from === to) return { ok: false, reason: 'no change' }
 
     if (!isInsideRoot(from, libraryPath)) return { ok: false, reason: 'source outside library root' }
@@ -80,7 +91,7 @@ function preflight(approved, session, libraryPath) {
         if (!fs.statSync(ancestor).isDirectory()) {
           return { ok: false, reason: 'a file blocks the destination path' }
         }
-        if (looksLikeBookFolder(ancestor)) {
+        if (isItemFolder(ancestor)) {
           return { ok: false, reason: 'destination would nest this book inside another book' }
         }
       }
