@@ -124,6 +124,29 @@ test('movie issues: an id is only missing when the layout asks for one', () => {
   assert.ok(codes(classifyOne('Inception (2010)'), meta(), diffWantingId).includes('missing_id'))
 })
 
+test('movie issues: a folder named for the file is the most obvious thing wrong', () => {
+  // "Inception.2010.1080p.BluRay.x264-SPARKS" parses to the right title and
+  // year, so every other check passes it. Without this the messiest folder in
+  // a downloaded library never appears under "needs attention".
+  const diff = { year: false, id: false, name: true, current: {}, proposed: {} }
+  const found = computeIssues(classifyOne('Inception.2010.1080p.BluRay.x264-SPARKS'), meta(), diff)
+  assert.ok(found.some(i => i.code === 'release_noise'))
+})
+
+test('movie issues: a rename already explained is not explained twice', () => {
+  // "Blade Runner Final Cut (1982)" becoming "Blade Runner (1982) {edition-Final
+  // Cut}" is a rename, and `edition_in_title` has already said why.
+  const diff = { year: false, id: false, name: true, current: {}, proposed: {} }
+  const found = codes(classifyOne('Blade Runner Final Cut (1982)'), meta({ title: 'Blade Runner', year: '1982' }), diff)
+  assert.ok(found.includes('edition_in_title'))
+  assert.ok(!found.includes('release_noise'))
+})
+
+test('movie issues: a folder already in the target shape has nothing said about it', () => {
+  const diff = { year: false, id: false, name: false, current: {}, proposed: {} }
+  assert.deepEqual(codes(classifyOne('Inception (2010)'), meta(), diff), [])
+})
+
 test('movie issues: the same problem is never reported twice', () => {
   const diff = { year: true, id: false, current: { year: null }, proposed: { year: '2010' }, }
   const found = codes(classifyOne('Inception'), meta(), diff)

@@ -175,5 +175,4 @@ test('movie names: release noise counts as structural, unlike a reworded title',
   // core's `name` component — and for a film that is not a matter of taste.
   assert.ok(names.structural.includes('name'))
   assert.ok(!names.structural.includes('title'))
-  assert.equal(names.labels.name, 'release noise in the name')
 })

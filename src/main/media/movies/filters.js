@@ -30,6 +30,12 @@ const FILTERS = [
     where: anyIssue(['wrong_year']),
   },
   {
+    id: 'release_noise',
+    label: 'Release junk',
+    help: 'The folder is named for the file — resolution, source, codec, release group.',
+    where: anyIssue(['release_noise']),
+  },
+  {
     id: 'shelved',
     label: 'On a shelf',
     help: 'Inside a genre or downloads folder rather than directly under the library root.',

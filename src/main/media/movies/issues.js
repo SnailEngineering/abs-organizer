@@ -61,6 +61,17 @@ function computeIssues(item, metadata, diff = null) {
     if (diff.id && !diff.current.imdbId && !diff.current.tmdbId) {
       issues.push({ code: 'missing_id', label: 'Missing provider ID', severity: 'info' })
     }
+    // The folder is called something else and no parsed part says why, which
+    // for a film means the name is resolution, source and release group. It
+    // parses to the right title and year, so nothing above catches it — and it
+    // is the single most obvious thing wrong with a downloaded library.
+    //
+    // Unless something above did catch it: an edition in the title and an
+    // unreadable name are both renames with a reason already given, and saying
+    // it twice tells the user nothing new.
+    if (diff.name && !has('edition_in_title') && !has('anomaly')) {
+      issues.push({ code: 'release_noise', label: 'Release junk in the folder name', severity: 'warning' })
+    }
   }
 
   return issues

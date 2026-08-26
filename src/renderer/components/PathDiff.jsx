@@ -63,7 +63,15 @@ function Line({ marker, from, to, side, roles }) {
 
 export default function PathDiff({ from, to, summary, roles }) {
   // A type that has not declared its roles yet still has an item folder.
-  const shape = roles?.length ? roles : [{ id: 'item', label: 'item' }]
+  const declared = roles?.length ? roles : [{ id: 'item', label: 'item' }]
+
+  // A type with no container role — a movie belongs directly under the library
+  // root — still has to show what it is sitting inside, or a film moving off a
+  // genre shelf renders as two identical lines and the move looks like nothing
+  // at all. The core's own `location` fills in where the type names nothing.
+  const shape = declared.length === 1
+    ? [{ id: 'location', label: 'location' }, ...declared]
+    : declared
   const fromRoles = byRole(splitPath(from), shape)
   const toRoles = to ? byRole(splitPath(to), shape) : fromRoles
 

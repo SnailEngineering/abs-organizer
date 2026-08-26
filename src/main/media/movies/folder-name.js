@@ -200,9 +200,11 @@ const names = {
     edition: 'edition',
     id: 'provider ID',
     title: 'title',
-    // The core's own two, said the way a movie library would say them.
+    // The core's own, said the way a movie library would say it. `name` keeps
+    // the core's plain wording: it covers release junk, but also an edition
+    // moving from the title into {edition-…}, and "fixes release noise" would
+    // be wrong about the second.
     location: 'the shelf it sits on',
-    name: 'release noise in the name',
   },
 }
 
