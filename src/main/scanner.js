@@ -38,7 +38,7 @@ function makeItem(rootPath, dirPath, fields = {}) {
   }
 }
 
-async function scan(libraryPath, { detectItem, onProgress } = {}) {
+async function scan(libraryPath, { detectItem, strayFiles, onProgress } = {}) {
   if (typeof detectItem !== 'function') {
     throw new Error('scan needs the media type\'s detectItem')
   }
@@ -77,6 +77,16 @@ async function scan(libraryPath, { detectItem, onProgress } = {}) {
       if (verdict?.kind === 'skip') {
         skip(dirPath, verdict.reason)
         continue
+      }
+    }
+
+    // Not an item and not skipped, so the walk goes on — which makes this a
+    // folder that merely holds things. A type may have something to say about
+    // the files loose in it: a movie outside any folder of its own is real and
+    // worth reporting, even though moving a file is not something this can do.
+    if (strayFiles) {
+      for (const stray of strayFiles({ dir: dirPath, entries }) ?? []) {
+        skip(path.join(dirPath, stray.name), stray.reason)
       }
     }
 
