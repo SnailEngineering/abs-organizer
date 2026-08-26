@@ -1,8 +1,9 @@
 const { app, BrowserWindow, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
-const metadataCache = require('./metadata-cache')
 const { migrateLegacyUserData } = require('./user-data-migration')
+const { open } = require('./db')
+const { importLegacyJson } = require('./db/import-json')
 
 const isDev = !app.isPackaged
 const DEV_ORIGIN = 'http://localhost:5173'
@@ -91,26 +92,49 @@ function createWindow() {
   return win
 }
 
-app.whenReady().then(() => {
+// The one database connection. The renderer never sees it; everything reaches
+// it over IPC.
+let db = null
+
+app.whenReady().then(async () => {
+  const userDataDir = app.getPath('userData')
+
   // Before anything reads settings or the cache: if this install used to be
   // ABS Organizer, bring its data across to the renamed directory.
-  const migration = migrateLegacyUserData(app.getPath('userData'))
+  const migration = migrateLegacyUserData(userDataDir)
   if (migration.copied?.length) console.log(`[userdata] copied from ${migration.source}: ${migration.copied.join(', ')}`)
   if (migration.failed?.length) console.warn('[userdata] migration incomplete, will retry next launch:', migration.failed)
 
+  const dbPath = path.join(userDataDir, 'snail-wrangler.db')
+  db = open(dbPath)
+
+  // Then, once only: fold the JSON files this database replaces into it.
+  try {
+    const imported = await importLegacyJson(db, { userDataDir, dbPath })
+    if (imported.imported?.length) {
+      console.log(`[import] ${imported.imported.join(', ')} → ${JSON.stringify(imported.counts)}`)
+    }
+    if (imported.sessionSkipped) console.warn(`[import] ${imported.sessionSkipped}`)
+  } catch (err) {
+    // No marker was written, so the next launch tries again. The app is still
+    // usable meanwhile — it just starts with an empty library.
+    console.error('[import] failed, will retry next launch:', err.message)
+  }
+
   applySecurityPolicy()
   const win = createWindow()
-  registerHandlers(win)
+  registerHandlers(win, db)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-// Anything the cache has not written yet is worth a final flush on the way
-// out — quitting mid-scan should not throw away lookups already paid for.
+// Writes are committed as they happen, so there is nothing to flush on the way
+// out — just checkpoint the write-ahead log and let go of the file.
 app.on('before-quit', () => {
-  try { metadataCache.save() } catch { /* nothing more we can do while exiting */ }
+  try { db?.close() } catch { /* nothing more we can do while exiting */ }
+  db = null
 })
 
 app.on('window-all-closed', () => {

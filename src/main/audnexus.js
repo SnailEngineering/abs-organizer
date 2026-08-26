@@ -95,7 +95,7 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
   if (_cancelled) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
 
   if (folder.asin) {
-    const cached = cache?.getByAsin(folder.asin)
+    const cached = cache?.getById(folder.asin)
     if (cached?.metadata) {
       // A stale hit is served straight away; the caller refreshes it behind
       // the scenes so the next scan is current.
@@ -105,14 +105,14 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
       const res = await fetchByAsin(folder.asin, region)
       if (res.data) {
         const meta = normalize(res.data)
-        cache?.setByAsin(folder.asin, { metadata: meta })
+        cache?.setById(folder.asin, { metadata: meta })
         return { metadata: meta, error: null, fromCache: false, matchScore: 1 }
       }
       if (res.notFound) {
         // A region miss is a property of the configured region, not of the
         // book, so it is not cached as a permanent negative.
         if (res.reason !== 'region_unavailable') {
-          cache?.setByAsin(folder.asin, { metadata: null, notFound: true, reason: res.reason })
+          cache?.setById(folder.asin, { metadata: null, notFound: true, reason: res.reason })
         }
       } else if (res.error) {
         return { metadata: null, error: res.error, fromCache: false, matchScore: 0 }
@@ -140,7 +140,7 @@ async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
 
   if (match) {
     cache?.setBySearch(title, author, { metadata: match, matchScore: score })
-    if (match.asin) cache?.setByAsin(match.asin, { metadata: match })
+    if (match.asin) cache?.setById(match.asin, { metadata: match })
     return { metadata: match, error: null, fromCache: false, matchScore: score }
   }
 

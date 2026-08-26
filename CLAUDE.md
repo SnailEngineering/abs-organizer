@@ -149,13 +149,23 @@ No API key required. Rate-limit politely (1 req/s is fine).
 
 ## Storage
 
-State lives in `app.getPath('userData')`: `settings.json`, `session.json` (the last scan) and
-`metadata-cache.json`, all written atomically. `moves.log` is a plain file next to each library and
-is the authoritative, portable undo record — it survives losing everything else.
+One SQLite database, `snail-wrangler.db`, in `app.getPath('userData')`, opened once in the main
+process. The renderer never sees it and talks over IPC. `src/main/db/index.js` is the only place
+`node:sqlite` is spoken to directly; `db/migrations/` holds the schema, versioned with
+`PRAGMA user_version`; `db/repo/*` is one module per table group.
 
-Phase 1 of `TODO.md` replaces the three JSON files with one SQLite database, `snail-wrangler.db`,
-opened only in the main process; the renderer never sees it and keeps talking over IPC. `moves.log`
-stays exactly where it is.
+Paths are stored relative to `library.root_path`, so remounting the NAS elsewhere does not
+invalidate a scan. `src/main/session.js` composes the legacy "session" object the renderer expects
+out of the library, its latest scan and its items — Phase 2 replaces that with paged queries.
+
+`moves.log` is a plain append-only file next to each library and stays the authoritative, portable
+undo record: it survives losing the database, or the app. The `move` / `move_batch` tables mirror it
+for the History screen.
+
+Two one-time migrations run at startup, both copy-only: `user-data-migration.js` brings an
+`abs-organizer` install's files into the renamed userData directory, and `db/import-json.js` folds
+`settings.json`, `session.json` and `metadata-cache.json` into the database and renames them
+`*.migrated`.
 
 Renaming the app orphaned the old `abs-organizer` userData directory, so `user-data-migration.js`
 copies an old install's `settings.json`, `session.json` and `metadata-cache.json` across on first

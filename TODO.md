@@ -82,8 +82,10 @@ happened to those folders. The DB mirrors it for the History screen; the log sta
         Windows/Linux equivalents) and copy `settings.json`, `session.json`, `metadata-cache.json` across
   - [x] Leave the old directory intact — copy, never move
   - [x] Write an `app_setting` marker so it only ever runs once — **written as a file**,
-        `userdata-migration.json`, since there is no database until Phase 1. Phase 1 folds it into
-        `app_setting`; the presence of `snail-wrangler.db` is already treated as a second guard
+        `userdata-migration.json`. Phase 1 revisited folding it into `app_setting` and it is the
+        wrong move: this copy has to happen *before* the database is opened, so its marker cannot
+        live inside it. The presence of `snail-wrangler.db` is a second guard. The separate
+        JSON-import marker (Phase 1) is an `app_setting` row as planned
 - [x] Update `CLAUDE.md` to describe the multi-media tool (`AGENTS.md` is a symlink, so it follows)
 - [x] Update `README` / repo description; **decide separately** whether to rename the GitHub repo
       (`homepage` and `repository` fields need it if so) — README written (the repo never had one).
@@ -105,39 +107,44 @@ launch, with the old directory untouched, and the second launch correctly did no
 
 *No user-visible change. Audiobooks stays the only media type. The tests are the net.*
 
-- [ ] `src/main/db/index.js` — `open(dbPath)`, returns a connection with pragmas set:
+- [x] `src/main/db/index.js` — `open(dbPath)`, returns a connection with pragmas set:
       `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NORMAL`
-  - [ ] Takes an explicit path; **must not `require('electron')`** so tests can open a temp DB
+  - [x] Takes an explicit path; **must not `require('electron')`** so tests can open a temp DB
         without the `Module._load` stub the existing tests use
-- [ ] `src/main/db/migrations/` — ordered array of SQL strings, applied inside a transaction and
-      tracked with `PRAGMA user_version`. Migration 001 = the full schema in Appendix A
-- [ ] Repository modules, one per table group, all taking the db handle:
-  - [ ] `db/repo/settings.js` — global key/value
-  - [ ] `db/repo/libraries.js`
-  - [ ] `db/repo/scans.js`
-  - [ ] `db/repo/items.js` — including the batched write path
-  - [ ] `db/repo/cache.js` — replaces `metadata-cache.js`
-  - [ ] `db/repo/moves.js` — mirrors `moves.log`
-- [ ] **Rewrite the enrichment write path.** The flush timer, `pendingWrites` map, `FLUSH_INTERVAL_MS`
+- [x] `src/main/db/migrations/` — ordered array of SQL strings, applied inside a transaction and
+      tracked with `PRAGMA user_version`. Migration 001 = the full schema in Appendix A, plus two
+      columns it needed to keep behaviour identical — see the note under Appendix A
+- [x] Repository modules, one per table group, all taking the db handle:
+  - [x] `db/repo/settings.js` — global key/value
+  - [x] `db/repo/libraries.js`
+  - [x] `db/repo/scans.js`
+  - [x] `db/repo/items.js` — including the batched write path
+  - [x] `db/repo/cache.js` — replaces `metadata-cache.js`
+  - [x] `db/repo/moves.js` — mirrors `moves.log`
+- [x] **Rewrite the enrichment write path.** The flush timer, `pendingWrites` map, `FLUSH_INTERVAL_MS`
       and `FLUSH_MAX_PENDING` in `ipc.js` all exist to work around whole-file rewrites. Replace with a
       prepared `UPDATE` inside a transaction every N items. Delete the workaround and its comments
-- [ ] **The cache moves into the DB entirely** — `metadata-cache.json` is imported and retired.
+- [x] **The cache moves into the DB entirely** — `metadata-cache.json` is imported and retired.
       `AUTOSAVE_EVERY` and the `unsaved` counter in `metadata-cache.js` go with it: they exist only
       because a write meant rewriting all 717 KB, roughly forty times over a cold scan. Each
       `set` becomes one indexed upsert, and a scan wraps its writes in a transaction
-- [ ] **Namespace the cache.** `(provider, key_type, key)` composite key. `key_type` is `'id'` or
+- [x] **Namespace the cache.** `(provider, key_type, key)` composite key. `key_type` is `'id'` or
       `'search'`. Preserve current semantics exactly:
-  - [ ] 90-day staleness, stale *hits* served with `stale: true`, stale *misses* re-fetched
-  - [ ] `region_unavailable` never cached as a permanent negative
-- [ ] **Store relative paths, not absolute.** `item.rel_path` only; absolute paths are derived from
+  - [x] 90-day staleness, stale *hits* served with `stale: true`, stale *misses* re-fetched
+  - [x] `region_unavailable` never cached as a permanent negative
+- [x] **Store relative paths, not absolute.** `item.rel_path` only; absolute paths are derived from
       `library.root_path` at use. Today's session stores absolute paths, so remounting the NAS at a
       different point invalidates a scan. Fix it while the schema is being written
-- [ ] Tests:
-  - [ ] Migrations apply from empty and are idempotent
-  - [ ] JSON import produces the expected row counts from a fixture
-  - [ ] Cache: an audiobook `search` key and a music `search` key with identical text don't collide
-  - [ ] Port `metadata-cache.test.js` onto the new repo, keeping every staleness assertion
-- [ ] Delete `src/main/store.js` and `src/main/metadata-cache.js` once nothing imports them
+- [x] Tests:
+  - [x] Migrations apply from empty and are idempotent
+  - [x] JSON import produces the expected row counts from a fixture
+  - [x] Cache: an audiobook `search` key and a music `search` key with identical text don't collide
+  - [x] Port `metadata-cache.test.js` onto the new repo, keeping every staleness assertion — every
+        staleness case survives verbatim. Four cases did not: they asserted the autosave threshold,
+        the pending-write counter and the explicit `save()` flush, all of which describe the
+        whole-file-rewrite workaround this phase deletes. One case replaces them: a write is
+        readable from a reopened database immediately
+- [x] Delete `src/main/store.js` and `src/main/metadata-cache.js` once nothing imports them
       (`atomic.js` stays — `moves.log` and any remaining JSON still want atomic writes)
 
 ### First-run migration from the JSON files
@@ -150,16 +157,16 @@ failed import rolls back whole and runs again next launch.
 
 Measured against the real install (1,097 books, 2.4 MB of JSON) before planning any of this:
 
-- [ ] `settings.json` → one `library` row (media_type `audiobooks`, root from `libraryPath`,
+- [x] `settings.json` → one `library` row (media_type `audiobooks`, root from `libraryPath`,
       `options.region`) + global settings
-- [ ] `metadata-cache.json` → `metadata_cache` rows. 988 `byAsin` entries as
+- [x] `metadata-cache.json` → `metadata_cache` rows. 988 `byAsin` entries as
       `('audnexus','id',asin)`, 911 `bySearch` as `('audnexus','search',"title|author")`.
       **Carry `fetchedAt` across verbatim** — re-stamping them with the import time would silently
       reset the 90-day staleness clock and make three-month-old records look fresh
-- [ ] `session.json` → one `scan` row plus its `item`, `issue` and `skipped` rows, and
+- [x] `session.json` → one `scan` row plus its `item`, `issue` and `skipped` rows, and
       `approvedPaths` → `item.approved`. This is the expensive thing in the file: classifications,
       issues, diffs and proposals for 1,097 items, which is a ~16-minute rebuild if discarded
-- [ ] **Hand-edited items** (`edited: true`) — the one thing in `session.json` that exists nowhere
+- [x] **Hand-edited items** (`edited: true`) — the one thing in `session.json` that exists nowhere
       else. Import `metadata` onto the item with `edited = 1`, and **never into `metadata_cache`.**
       A hand edit is a per-item override that deliberately disagrees with the API record; writing it
       to the shared cache would overwrite a correct upstream answer. The live example:
@@ -167,20 +174,25 @@ Measured against the real install (1,097 books, 2.4 MB of JSON) before planning 
       cache  → "Lux", series "Texas Reckoners series", position 1   (from Audible)
       edit   → "Lux", series "Reckoners",              position 4   (hand-corrected)
 
-- [ ] **Backfill any ASIN in `session.json` that isn't already in `metadata_cache`**, stamped with
+- [x] **Backfill any ASIN in `session.json` that isn't already in `metadata_cache`**, stamped with
       `session.scannedAt` rather than the import time. Today this recovers **zero** rows — the cache
       is write-through, so every hit including search-resolved ones lands in `byAsin` at the moment
       it resolves, and all 1,053 books with metadata are already covered. It is worth including
       anyway because it costs about fifteen lines and covers the one state a user can reach with a
       single button: **Clear cache leaves `session.json` holding the only copy of those lookups**
-- [ ] Rename the source files to `*.migrated` afterwards — copy semantics, never delete
-- [ ] Take a `db.backup()` snapshot before the import runs
-- [ ] Tests: fixture-driven import producing expected row counts; a hand-edited item lands on the
+- [x] Rename the source files to `*.migrated` afterwards — copy semantics, never delete
+- [x] Take a `db.backup()` snapshot before the import runs — written to `snail-wrangler.db.pre-import`
+- [x] Tests: fixture-driven import producing expected row counts; a hand-edited item lands on the
       item and not in the cache; `fetchedAt` is preserved, not reset; an import that throws
       partway leaves no marker and no rows
 
 **Done when:** the app behaves identically, all state lives in SQLite, an existing install migrates
 silently on first launch, tests still pass.
+✅ **Done.** 212 tests pass. The real install imported on first launch: 1 library, 1,097 items, 2
+skipped, 1 hand edit, 988 cache ids and 911 search keys — the numbers this plan predicted, with zero
+backfilled, as predicted. Every field of all 1,097 books was diffed against the original
+`session.json` and is identical. Scan → enrich → approve → execute → history → undo, and the edit
+drawer's preview and rebuild, were each driven end to end against a scratch library.
 
 ---
 
@@ -547,6 +559,15 @@ CREATE TABLE move (
 );
 CREATE INDEX move_batch_idx ON move(batch_id);
 ```
+
+Two columns were added during Phase 1, both to keep behaviour identical rather than to add anything:
+
+- `item.extra` (JSON) — the scan facts with no column of their own. Today that is `multiDisc` /
+  `discCount` and `notInAuthorFolder`; every media type will have its own, so a generic column beats
+  adding one per fact.
+- `issue.ordinal` — `computeIssues` emits issues in a deliberate order (structural first, derived
+  last) and the badges are rendered in that order. `PRIMARY KEY (item_id, code)` would have
+  re-sorted them alphabetically on read.
 
 Deferred to a later migration: an FTS5 `item_fts` table for search. Phase 2's `LIKE`-based query is
 enough until a music library makes it slow.
