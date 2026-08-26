@@ -1,17 +1,39 @@
-# abs-organizer
+# Snail Wrangler
 
-A cross-platform Electron + Node.js tool that scans an AudioBookshelf library on a NAS, fetches metadata from the Audnexus API (the same API ABS uses internally), and helps you reorganize the folder structure into a consistent format — with a visual UI showing cover art, current path, and proposed path before anything moves on disk.
+A cross-platform Electron + Node.js tool for tidying self-hosted media libraries on a NAS. It scans
+a library, fetches metadata from the relevant provider, and shows every proposed folder move — cover
+art, current path, proposed path — before anything is touched on disk.
+
+Formerly `abs-organizer`, which did this for AudioBookshelf libraries only. The audiobook pipeline
+is the one that ships today; Movies, TV and Music are being built on the same machinery.
+
+`TODO.md` is the plan of record for that build-out. Read it before starting work; it is sequenced
+deliberately and the phase order carries real dependencies.
 
 ## Stack
 
-- **Electron + Node.js** — cross-platform desktop app (Mac/Windows/Linux)
+- **Electron 44 + Node.js** — cross-platform desktop app (Mac/Windows/Linux). Electron 44 ships
+  Node 24.18.1, which has `node:sqlite` with FTS5 and json1 built in — no native modules, so
+  `git clone && npm install && npm start` is all it takes
 - **Frontend**: React (in the renderer process)
-- **Metadata**: [Audnexus API](https://api.audnex.us) — no auth required, lookup by ASIN or title search
-- **File ops**: Node `fs` — folder moves only, never renames files inside a folder
+- **File ops**: Node `fs` — folder moves only; file renames arrive later as a per-media-type capability
 - **Package manager**: npm
 - **Entry point**: `npm start`
+- **Tests**: `npm test` (`node --test`)
 
-## Target directory structure
+## Media types
+
+| Type | Provider | Status |
+|---|---|---|
+| Audiobooks | [Audnexus](https://api.audnex.us) (the API AudioBookshelf uses internally) | shipping |
+| Movies | TMDB | planned |
+| TV | TMDB / TVDB | planned |
+| Music | file tags + MusicBrainz | planned |
+
+Each type owns its own folder-name parsing, provider client, classifications and layout templates.
+The scanner, diff, preflight, executor, move journal and undo are shared and media-agnostic.
+
+## Audiobooks: target directory structure
 
 ```
 Author First Last/
@@ -42,9 +64,11 @@ Rules:
 
 ## Library location
 
-NAS mounted at `/Volumes/CoyoteLake/Audiobooks` (or configurable in app settings).
+The user's audiobook library is a NAS mounted at `/Volumes/CoyoteLake/Audiobooks`. It is real data,
+not a fixture — never point an execute, undo or destructive filesystem operation at it. Library
+roots are configurable per library in app settings.
 
-## Known problem patterns to detect and fix
+## Known problem patterns to detect and fix (audiobooks)
 
 ### 1. `_ep6` / `_ep7` folders
 Old Audible exports — CamelCase run-together title with `_ep#` suffix. No author subfolder.
@@ -62,7 +86,7 @@ Books dumped without an author subfolder. Most have Audible ASINs in their folde
 **Fix**: look up each ASIN via Audnexus, get author + series + position, propose proper path.
 
 ### 3. Duplicate entries
-Same book appears in multiple places (e.g., once at author root with ASIN, again inside a series subfolder without number prefix).
+Same book appears in multiple places (e.g. once at author root with ASIN, again inside a series subfolder without number prefix).
 **Fix**: detect duplicates by ASIN or normalized title+author, flag for user to choose which copy to keep.
 
 ### 4. Missing series numbers
@@ -98,22 +122,46 @@ No API key required. Rate-limit politely (1 req/s is fine).
 
 ## App workflow
 
-1. **Scan** — walk the library root, build a tree of all book-level folders
-2. **Classify** — tag each folder as: `clean`, `needs_number`, `flat_books`, `ep_export`, `duplicate`, `root_level_series_book`, or `anomaly`
-3. **Fetch metadata** — for each non-clean folder, query Audnexus (ASIN lookup if available, title search otherwise)
-4. **Review UI** — show a list of proposed changes: current path → new path, with cover art, author, series, confidence score
-5. **Approve / edit / skip** — user acts on each proposal; bulk-approve by author or problem type is a nice-to-have
-6. **Execute** — move folders in a single pass, write a `moves.log` JSON file alongside for manual undo
-7. **Summary** — show what moved, what was skipped, what failed
+1. **Scan** — walk the library root, build a tree of item-level folders
+2. **Classify** — tag each item from its folder name and depth alone. Audiobook classifications are
+   `clean`, `needs_number`, `flat_books`, `ep_export`, `duplicate`, `anomaly`. Issues are a separate,
+   richer layer computed once metadata is in hand (`root_level_series_book`, `wrong_author`,
+   `missing_asin`, `deep_nesting`, …) and are what the filter bar is built on
+3. **Fetch metadata** — query the type's provider (id lookup where an id is embedded in the name,
+   title search otherwise), through the shared cache
+4. **Review UI** — a list of proposed changes: current path → new path, with cover art, metadata and
+   a confidence score
+5. **Approve / edit / skip** — user acts on each proposal; bulk-approve by filter
+6. **Execute** — move in a single pass, writing a `moves.log` journal alongside the library
+7. **Summary** — what moved, what was skipped, what failed
 
 ## Key constraints
 
-- **Never rename or touch files inside a book folder** — ABS uses content hashes to re-identify moved folders; renaming internal files breaks that
+- **Never rename or touch files inside a book folder** — ABS uses content hashes to re-identify
+  moved folders, so renaming internal files breaks re-identification. Today this holds globally:
+  the executor only ever moves folders. TV and Music will need file renaming, which becomes a
+  capability a media type has to declare, enforced in both preflight and the executor — audiobooks
+  will never declare it
 - **Dry run first** — always show the full proposed change list before any fs operation
-- **Moves log** — write `moves.log` (JSON array of `{from, to, timestamp}`) after every run so moves can be manually undone
-- **NAS access** — assumes library path is locally mounted; no SFTP layer in v1
+- **Moves log** — `moves.log` (JSON, appended per batch) is written next to each library after every
+  run, so moves can be undone even if the app's own database is lost. The log stays authoritative
+- **NAS access** — assumes the library path is locally mounted; no SFTP layer
+
+## Storage
+
+State lives in `app.getPath('userData')`: `settings.json`, `session.json` (the last scan) and
+`metadata-cache.json`, all written atomically. `moves.log` is a plain file next to each library and
+is the authoritative, portable undo record — it survives losing everything else.
+
+Phase 1 of `TODO.md` replaces the three JSON files with one SQLite database, `snail-wrangler.db`,
+opened only in the main process; the renderer never sees it and keeps talking over IPC. `moves.log`
+stays exactly where it is.
+
+Renaming the app orphaned the old `abs-organizer` userData directory, so `user-data-migration.js`
+copies an old install's `settings.json`, `session.json` and `metadata-cache.json` across on first
+launch. It copies; it never moves or deletes.
 
 ## Repo
 
-https://github.com/SnailEngineering/abs-organizer  
+https://github.com/SnailEngineering/abs-organizer
 License: MIT
