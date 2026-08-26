@@ -99,13 +99,13 @@ left behind that the rest of the plan depends on is noted here or in the appendi
         `--surface-2` / `--primary` / `--danger` names used across the components
   - [x] Theme setting: system / light / dark, persisted in global settings
   - [x] Set `backgroundColor` on the `BrowserWindow` per theme so launches don't flash
-- [ ] `HomeView.jsx` from `design-sprint/home-screen.js`:
-  - [ ] Brand mark (the snail SVG) and header
-  - [ ] Library cards: media-type icon, display name, service label, root path, status pill,
+- [x] `HomeView.jsx` from `design-sprint/home-screen.js`:
+  - [x] Brand mark (the snail SVG) and header
+  - [x] Library cards: media-type icon, display name, service label, root path, status pill,
         four metrics, and per-card actions
-  - [ ] Empty state — no libraries yet, one prominent "Add library"
-  - [ ] "Add another library" affordance at the end of the list
-- [ ] **Add-library flow:** pick media type → pick root folder → name it → optional provider config.
+  - [x] Empty state — no libraries yet, one prominent "Add library"
+  - [x] "Add another library" affordance at the end of the list
+- [x] **Add-library flow:** pick media type → pick root folder → name it → optional provider config.
       Validate the folder exists and is readable; warn (don't block) if it's already a library root
 - [x] Library card metrics come from one aggregate query per library. Decided set, matching the mock:
       **item count, issue count, last scanned, and one type-specific metric** (cached lookups for
@@ -115,12 +115,14 @@ left behind that the rest of the plan depends on is noted here or in the appendi
       without user input
 - [x] Media types not yet implemented render as **coming soon** cards, driven by a `status` field on
       the registry entry rather than hardcoded
-- [ ] Library settings screen: rename, change root, change layout template, provider credentials,
-      clear cache, remove library (never touches files on disk — say so in the UI)
-- [ ] Routing in `App.jsx` grows to: `home | library | scanning | executing | summary | history |
+- [x] Library settings screen: rename, change root, provider credentials, clear cache, remove
+      library (never touches files on disk — say so in the UI). The layout template is the one
+      thing it can't offer yet: there is no engine behind it until Phase 5
+- [x] Routing in `App.jsx` grows to: `home | library | scanning | executing | summary | history |
       settings`. No router dependency; the existing `view` state is enough
-- [ ] `LibraryConfig.jsx` is largely superseded — fold the region picker and cache stats into the
-      per-library settings screen
+- [x] `LibraryConfig.jsx` is gone — the region picker and cache stats are in the per-library
+      settings screen, and the region is now a field the audiobook media type declares rather than
+      a list the renderer holds
 
 **Done when:** the app opens on the home screen, an audiobook library can be added, opened, scanned
 and executed end to end, and the other three types show as coming soon.

@@ -405,6 +405,18 @@ test('session: a library with no name given is named after its type', () => {
   db.close()
 })
 
+test('session: a new library starts with its type\'s declared defaults', () => {
+  const db = fresh()
+  const plain = session.addLibrary(db, { mediaType: 'audiobooks', rootPath: ROOT })
+  assert.equal(plain.library.options.region, 'us')
+
+  const chosen = session.addLibrary(db, {
+    mediaType: 'audiobooks', rootPath: '/Volumes/CoyoteLake/UK Books', options: { region: 'uk' },
+  })
+  assert.equal(chosen.library.options.region, 'uk', 'what the flow was told wins over the default')
+  db.close()
+})
+
 test('session: an unknown media type is refused rather than stored', () => {
   const db = fresh()
   assert.throws(() => session.addLibrary(db, { mediaType: 'vhs', rootPath: '/tmp/vhs' }), /unknown media type/)

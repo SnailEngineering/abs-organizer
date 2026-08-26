@@ -19,7 +19,11 @@ test('media types: every entry carries what a card needs to render', () => {
     assert.ok(['ready', 'beta', 'coming-soon'].includes(type.status), `${type.id}.status is known`)
     assert.equal(typeof type.metric.id, 'string')
     assert.equal(typeof type.metric.label, 'string')
-    assert.ok(Array.isArray(type.credentials))
+    assert.ok(Array.isArray(type.settings), `${type.id}.settings is a list of fields`)
+    for (const field of type.settings) {
+      assert.equal(typeof field.id, 'string')
+      assert.equal(typeof field.label, 'string')
+    }
   }
   assert.deepEqual([...seen], ['audiobooks', 'movies', 'tv', 'music'])
 })
@@ -85,4 +89,19 @@ test('library state: issues are counted into the pill', () => {
   const s = state({ scan: { status: 'done' }, issues: 1097 })
   assert.equal(s.id, 'needs_attention')
   assert.match(s.label, /1,097/)
+})
+
+test('media types: a type\'s declared defaults are what a new library starts with', () => {
+  assert.deepEqual(mediaTypes.defaultOptions(mediaTypes.get('audiobooks')), { region: 'us' })
+  // A key has no sensible default — an empty one would read as configured.
+  assert.deepEqual(mediaTypes.defaultOptions(mediaTypes.get('movies')), {})
+  assert.deepEqual(mediaTypes.defaultOptions(null), {})
+})
+
+test('media types: the Audible region list is the type\'s, not the renderer\'s', () => {
+  const region = mediaTypes.get('audiobooks').settings.find(f => f.id === 'region')
+  assert.equal(region.type, 'select')
+  assert.ok(region.options.length > 5)
+  assert.ok(region.options.every(o => o.value && o.label))
+  assert.ok(region.options.some(o => o.value === 'us'))
 })

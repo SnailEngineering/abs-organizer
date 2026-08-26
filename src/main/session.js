@@ -111,8 +111,8 @@ function libraryOr(db, libraryId) {
 // render as a "coming soon" card instead of being hardcoded out of the list.
 function describeType(type) {
   if (!type) return null
-  const { id, label, kind, service, status, unit, metric, icon, credentials } = type
-  return { id, label, kind, service, status, unit, metric, icon, credentials }
+  const { id, label, kind, service, status, unit, metric, icon, settings } = type
+  return { id, label, kind, service, status, unit, metric, icon, settings }
 }
 
 function mediaTypeList() {
@@ -172,7 +172,8 @@ function addLibrary(db, { mediaType, rootPath, name, options = {} } = {}) {
     mediaType,
     rootPath,
     name: String(name ?? '').trim() || type.label,
-    options,
+    // Whatever the flow was told, on top of the type's own declared defaults.
+    options: { ...mediaTypes.defaultOptions(type), ...options },
   })
   setActive(db, id)
   return { library: describeLibrary(librariesRepo.get(db, id)), created: true }

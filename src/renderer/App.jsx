@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import useTheme from './useTheme'
-import LibraryConfig from './components/LibraryConfig'
+import HomeView from './components/HomeView'
+import AddLibrary from './components/AddLibrary'
+import LibrarySettings from './components/LibrarySettings'
 import ScanView from './components/ScanView'
 import LibraryView from './components/LibraryView'
 import SummaryView from './components/SummaryView'
@@ -10,18 +12,24 @@ import ConfirmMoves from './components/ConfirmMoves'
 // App owns which library is open and which of its scans is being reviewed.
 // It deliberately does not own the books: those are read a page at a time by
 // LibraryView, straight from the database.
+//
+// The app opens on the home screen now rather than on one hardcoded path, so
+// "which library" is a real question — `activeId` answers it, and `cards`
+// holds what the home screen shows about each of them.
 
 export default function App() {
   // Stamps <html data-theme> from the saved setting, and follows the OS while
   // that setting is `system`.
   const [theme, setTheme] = useTheme()
 
-  const [view, setView] = useState('config')
-  const [library, setLibrary] = useState(null)
+  const [view, setView] = useState('home')
+  const [cards, setCards] = useState([])
+  const [types, setTypes] = useState([])
+  const [activeId, setActiveId] = useState(null)
+  const [adding, setAdding] = useState(false)
+
   const [scan, setScan] = useState(null)
-  const [savedScan, setSavedScan] = useState(null)
-  const [savedIssues, setSavedIssues] = useState(0)
-  const [scanning, setScanning] = useState(false)
+  const [scanningId, setScanningId] = useState(null)
   const [scanProgress, setScanProgress] = useState(null)
   const [enrichProgress, setEnrichProgress] = useState(null)
   const [executeProgress, setExecuteProgress] = useState(null)
@@ -32,14 +40,20 @@ export default function App() {
   const [confirming, setConfirming] = useState(null)
   const [remainingIssues, setRemainingIssues] = useState(0)
 
-  const libraryPath = library?.rootPath ?? ''
-  const region = library?.options?.region ?? 'us'
+  const active = cards.find(card => card.id === activeId) ?? null
+
+  const refreshCards = useCallback(async () => {
+    const next = await window.electron.getLibraryCards()
+    setCards(next)
+    return next
+  }, [])
 
   useEffect(() => {
     async function boot() {
-      const active = await window.electron.getActiveLibrary()
-      setLibrary(active)
-      if (active) await loadSavedScan(active.id)
+      setTypes(await window.electron.getMediaTypes())
+      const next = await refreshCards()
+      const current = await window.electron.getActiveLibrary()
+      setActiveId(current?.id ?? next[0]?.id ?? null)
     }
     boot()
 
@@ -51,47 +65,75 @@ export default function App() {
     })
     const unExec = window.electron.onExecuteProgress(setExecuteProgress)
     return () => { unScan(); unBook(); unDone(); unExec() }
-  }, [])
-
-  async function loadSavedScan(libraryId) {
-    const current = await window.electron.getScan(libraryId)
-    setSavedScan(current)
-    setSavedIssues(current ? (await window.electron.getCounts(current.scanId)).issues ?? 0 : 0)
-    return current
-  }
+  }, [refreshCards])
 
   function openScan(current) {
     setScan(current)
     setScanInfo(current?.scan ?? null)
-    setSavedScan(null)
     setView('library')
   }
 
-  async function handleDiscardScan() {
-    if (!library) return
-    await window.electron.clearScan(library.id)
-    setSavedScan(null)
-    setSavedIssues(0)
+  async function goHome() {
+    await refreshCards()
+    setView('home')
   }
 
-  async function runScan(rootPath) {
-    setScanning(true)
+  // "Open library" on a card that has been scanned resumes that scan; the
+  // review screen reads it a page at a time, so there is nothing to reload.
+  async function openLibrary(card) {
+    setActiveId(card.id)
+    await window.electron.setActiveLibrary(card.id)
+    const current = await window.electron.getScan(card.id)
+    if (current) openScan(current)
+    else await runScan(card)
+  }
+
+  async function runScan(card) {
+    setActiveId(card.id)
+    setScanningId(card.id)
     setError(null)
     setScanProgress(null)
     setEnrichProgress(null)
     setView('scanning')
     try {
-      // Pointing at a new root makes it a library of its own; pointing at the
-      // same one just makes it active again.
-      const target = await window.electron.ensureLibrary({ rootPath, options: { region } })
-      setLibrary(target)
-      openScan(await window.electron.scanLibrary(target.id))
+      await window.electron.setActiveLibrary(card.id)
+      openScan(await window.electron.scanLibrary(card.id))
     } catch (err) {
       setError(err.message)
-      setView(scan ? 'library' : 'config')
+      await goHome()
     } finally {
-      setScanning(false)
+      setScanningId(null)
     }
+  }
+
+  function openSettings(card) {
+    setActiveId(card.id)
+    setView('settings')
+  }
+
+  async function handleAdded({ library, created }) {
+    setAdding(false)
+    const next = await refreshCards()
+    setActiveId(library.id)
+    await window.electron.setActiveLibrary(library.id)
+    // A library the user has just created has nothing in it yet; a root that
+    // turned out to already be a library is one they meant to open.
+    const card = next.find(c => c.id === library.id)
+    if (!created && card?.scanId) openLibrary(card)
+  }
+
+  async function handleRemove() {
+    await window.electron.removeLibrary(activeId)
+    setActiveId(null)
+    setScan(null)
+    await goHome()
+  }
+
+  async function handleDiscardScan() {
+    if (!activeId) return
+    await window.electron.clearScan(activeId)
+    setScan(null)
+    await refreshCards()
   }
 
   // Ask before touching the filesystem. `handleExecute` only runs once the
@@ -125,52 +167,52 @@ export default function App() {
     setView('library')
   }
 
-  async function handleBack() {
-    if (library) await loadSavedScan(library.id)
-    setView('config')
-  }
-
   return (
     <div className="app">
-      {view === 'config' && (
-        <LibraryConfig
-          libraryPath={libraryPath}
-          region={region}
-          onRegionChange={async next => {
-            if (!library) { setLibrary({ ...library, options: { region: next } }); return }
-            setLibrary(await window.electron.updateLibrary(library.id, { options: { region: next } }))
-          }}
-          savedScan={savedScan}
-          savedIssues={savedIssues}
+      {view === 'home' && (
+        <HomeView
+          cards={cards}
+          theme={theme}
+          error={error}
+          onThemeChange={setTheme}
+          onAdd={() => setAdding(true)}
+          onOpen={openLibrary}
           onScan={runScan}
-          onResume={openScan}
+          onSettings={openSettings}
+        />
+      )}
+      {view === 'settings' && active && (
+        <LibrarySettings
+          card={active}
+          onBack={goHome}
+          onSaved={refreshCards}
+          onRemoved={handleRemove}
           onDiscardScan={handleDiscardScan}
           onHistory={() => setView('history')}
-          error={error}
         />
       )}
       {view === 'history' && (
-        <HistoryView libraryId={library?.id} onBack={() => setView('config')} />
+        <HistoryView libraryId={activeId} onBack={() => setView(active ? 'settings' : 'home')} />
       )}
       {view === 'scanning' && (
         <ScanView
           scanProgress={scanProgress}
-          onCancel={() => window.electron.cancelScan(library?.id)}
+          onCancel={() => window.electron.cancelScan(activeId)}
         />
       )}
       {view === 'library' && scan && (
         <LibraryView
-          libraryId={library?.id}
+          libraryId={activeId}
           scanId={scan.scanId}
           total={scan.total}
           skipped={scan.skipped}
           scanInfo={scanInfo}
-          scanning={scanning}
+          scanning={scanningId === activeId}
           enrichProgress={enrichProgress}
           onExecute={requestExecute}
-          onRescan={() => runScan(libraryPath)}
-          onBack={handleBack}
-          onStopEnriching={() => window.electron.cancelScan(library?.id)}
+          onRescan={() => active && runScan(active)}
+          onBack={goHome}
+          onStopEnriching={() => window.electron.cancelScan(activeId)}
           error={error}
         />
       )}
@@ -187,6 +229,13 @@ export default function App() {
           }}
         />
       )}
+      {adding && (
+        <AddLibrary
+          types={types}
+          onCancel={() => setAdding(false)}
+          onAdded={handleAdded}
+        />
+      )}
       {confirming && (
         <ConfirmMoves
           books={confirming}
@@ -198,10 +247,10 @@ export default function App() {
         <SummaryView
           results={results}
           batchId={lastBatchId}
-          libraryId={library?.id}
+          libraryId={activeId}
           remainingIssues={remainingIssues}
           onContinue={handleContinue}
-          onBack={handleBack}
+          onBack={goHome}
         />
       )}
     </div>
