@@ -25,23 +25,24 @@ const TMDB_RE = /[[{(]\s*tmdb(?:id)?[-=:\s]*(\d{1,9})\s*[\]})]/i
 
 // A cut of the film, which is part of what a folder is for — two cuts of one
 // title are two folders, not a duplicate. Longest forms first so "extended
-// edition" is not read as bare "extended".
+// edition" is not read as bare "extended". The labels are written the way a
+// folder should carry them, because that is where they end up.
 const EDITIONS = [
-  ["director's cut", /\bdirectors?[''`]?s?\s+cut\b/i],
-  ['extended edition', /\bextended\s+(?:edition|cut|version)\b/i],
-  ['extended', /\bextended\b/i],
-  ['final cut', /\bfinal\s+cut\b/i],
-  ['theatrical cut', /\btheatrical(?:\s+(?:cut|edition|version))?\b/i],
-  ['special edition', /\bspecial\s+edition\b/i],
-  ['ultimate edition', /\bultimate\s+(?:edition|cut)\b/i],
-  ["collector's edition", /\bcollectors?[''`]?s?\s+edition\b/i],
-  ['anniversary edition', /\b(?:\d+th\s+)?anniversary\s+edition\b/i],
-  ['criterion', /\bcriterion(?:\s+collection)?\b/i],
-  ['redux', /\bredux\b/i],
-  ['uncut', /\buncut\b/i],
-  ['unrated', /\bunrated\b/i],
-  ['remastered', /\bre-?mastered\b/i],
-  ['imax', /\bimax\b/i],
+  ["Director's Cut", /\bdirectors?[''`]?s?\s+cut\b/i],
+  ['Extended Edition', /\bextended\s+(?:edition|cut|version)\b/i],
+  ['Extended', /\bextended\b/i],
+  ['Final Cut', /\bfinal\s+cut\b/i],
+  ['Theatrical Cut', /\btheatrical(?:\s+(?:cut|edition|version))?\b/i],
+  ['Special Edition', /\bspecial\s+edition\b/i],
+  ['Ultimate Edition', /\bultimate\s+(?:edition|cut)\b/i],
+  ["Collector's Edition", /\bcollectors?[''`]?s?\s+edition\b/i],
+  ['Anniversary Edition', /\b(?:\d+th\s+)?anniversary\s+edition\b/i],
+  ['Criterion', /\bcriterion(?:\s+collection)?\b/i],
+  ['Redux', /\bredux\b/i],
+  ['Uncut', /\buncut\b/i],
+  ['Unrated', /\bunrated\b/i],
+  ['Remastered', /\bre-?mastered\b/i],
+  ['IMAX', /\bimax\b/i],
 ]
 
 // Everything that describes the file rather than the film. Order does not

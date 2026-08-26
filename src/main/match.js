@@ -92,4 +92,4 @@ function rankCandidates(query, candidates) {
     .sort((a, b) => b.matchScore - a.matchScore)
 }
 
-module.exports = { similarity, scoreCandidate, rankCandidates, compact }
+module.exports = { similarity, sharesPrefix, scoreCandidate, rankCandidates, compact, round }

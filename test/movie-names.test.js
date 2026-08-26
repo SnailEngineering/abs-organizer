@@ -26,12 +26,12 @@ const CORPUS = [
 
   // Editions are part of what the folder is for — two cuts are two folders.
   ['The Lord of the Rings The Fellowship of the Ring (2001) Extended Edition',
-    'The Lord of the Rings The Fellowship of the Ring', '2001', 'extended edition'],
-  ["Aliens (1986) [Director's Cut]", 'Aliens', '1986', "director's cut"],
-  ['Blade Runner (1982) Final Cut', 'Blade Runner', '1982', 'final cut'],
-  ['Apocalypse Now (1979) Redux', 'Apocalypse Now', '1979', 'redux'],
-  ['Zodiac (2007) [Remastered]', 'Zodiac', '2007', 'remastered'],
-  ['Dune (2021) IMAX', 'Dune', '2021', 'imax'],
+    'The Lord of the Rings The Fellowship of the Ring', '2001', 'Extended Edition'],
+  ["Aliens (1986) [Director's Cut]", 'Aliens', '1986', "Director's Cut"],
+  ['Blade Runner (1982) Final Cut', 'Blade Runner', '1982', 'Final Cut'],
+  ['Apocalypse Now (1979) Redux', 'Apocalypse Now', '1979', 'Redux'],
+  ['Zodiac (2007) [Remastered]', 'Zodiac', '2007', 'Remastered'],
+  ['Dune (2021) IMAX', 'Dune', '2021', 'IMAX'],
 
   // Titles that contain numbers, which is where a year heuristic goes wrong.
   ['2001 A Space Odyssey (1968)', '2001 A Space Odyssey', '1968', null],
