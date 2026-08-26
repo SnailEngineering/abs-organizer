@@ -24,9 +24,12 @@ function fresh() {
   return open(path.join(dir, 'snail-wrangler.db'))
 }
 
-function seeded(db, items = []) {
+// `startedAt` defaults to now. Pin it in any test that compares one scan's age
+// against another's: a fixed timestamp meant as "newer" stops being newer the
+// moment the wall clock passes it.
+function seeded(db, items = [], { startedAt } = {}) {
   const library = session.ensureLibrary(db, ROOT, { options: { region: 'us' } })
-  const scanId = scansRepo.start(db, library.id, { status: 'done', discovered: items.length })
+  const scanId = scansRepo.start(db, library.id, { status: 'done', discovered: items.length, ...(startedAt ? { startedAt } : {}) })
   itemsRepo.insertMany(db, { libraryId: library.id, scanId, items })
   return { library, scanId }
 }
@@ -335,7 +338,7 @@ test('session: a card counts items and the items that have something wrong', () 
 
 test('session: the card reads the newest scan, not the first', () => {
   const db = fresh()
-  const { library } = seeded(db, [item('Old/Book')])
+  const { library } = seeded(db, [item('Old/Book')], { startedAt: '2020-01-01T00:00:00.000Z' })
   const newer = scansRepo.start(db, library.id, { startedAt: '2026-08-26T20:00:00.000Z', status: 'done' })
   itemsRepo.insertMany(db, {
     libraryId: library.id,
