@@ -64,29 +64,40 @@ happened to those folders. The DB mirrors it for the History screen; the log sta
 
 *Small, mechanical, do it first so every later path is already correct.*
 
-- [ ] Upgrade Electron `^33.4.0` → `^44.0.0` in `devDependencies`
-  - [ ] `npm start` still launches; check `titleBarStyle: 'hiddenInset'`, the CSP header hook in
+- [x] Upgrade Electron `^33.4.0` → `^44.0.0` in `devDependencies`
+  - [x] `npm start` still launches; check `titleBarStyle: 'hiddenInset'`, the CSP header hook in
         `src/main/index.js`, `setPermissionRequestHandler`, and `sandbox: true` still behave
-  - [ ] Bump `electron-builder` if needed; `npm run dist:dir` must still produce an app
-- [ ] Add `"engines": { "node": ">=22" }` to `package.json`
-- [ ] Rename in `package.json`: `name` → `snail-wrangler`, `productName` → `Snail Wrangler`,
+        — verified over CDP: React mounts under the dev CSP, the sandboxed preload bridge exposes
+        all 23 channels, `getCurrentPosition` is denied, and window chrome measures 0px
+  - [x] Bump `electron-builder` if needed; `npm run dist:dir` must still produce an app
+        — 26.15.3 was already current; produces `Snail Wrangler.app`, signed, on Electron 44
+- [x] Add `"engines": { "node": ">=22" }` to `package.json`
+- [x] Rename in `package.json`: `name` → `snail-wrangler`, `productName` → `Snail Wrangler`,
       `appId` → `com.snailengineering.snail-wrangler`, update `description`
-- [ ] **userData migration** — this is the part that bites. Electron derives the userData directory
+- [x] **userData migration** — this is the part that bites. Electron derives the userData directory
       from `name` in dev and `productName` when packaged, so renaming orphans the existing
       `metadata-cache.json` (1,899 paid-for lookups) and `moves.log` history pointer
-  - [ ] On startup, if the new userData dir has no `snail-wrangler.db` and no migrated marker, look
+  - [x] On startup, if the new userData dir has no `snail-wrangler.db` and no migrated marker, look
         for `~/Library/Application Support/abs-organizer` **and** `.../ABS Organizer` (plus the
         Windows/Linux equivalents) and copy `settings.json`, `session.json`, `metadata-cache.json` across
-  - [ ] Leave the old directory intact — copy, never move
-  - [ ] Write an `app_setting` marker so it only ever runs once
-- [ ] Update `CLAUDE.md` to describe the multi-media tool (`AGENTS.md` is a symlink, so it follows)
-- [ ] Update `README` / repo description; **decide separately** whether to rename the GitHub repo
-      (`homepage` and `repository` fields need it if so)
-- [ ] Change the `User-Agent` in `src/main/http.js` from `abs-organizer/0.1.0` to
+  - [x] Leave the old directory intact — copy, never move
+  - [x] Write an `app_setting` marker so it only ever runs once — **written as a file**,
+        `userdata-migration.json`, since there is no database until Phase 1. Phase 1 folds it into
+        `app_setting`; the presence of `snail-wrangler.db` is already treated as a second guard
+- [x] Update `CLAUDE.md` to describe the multi-media tool (`AGENTS.md` is a symlink, so it follows)
+- [x] Update `README` / repo description; **decide separately** whether to rename the GitHub repo
+      (`homepage` and `repository` fields need it if so) — README written (the repo never had one).
+      **Decided: rename locally now, leave GitHub until the end.** `homepage` and `repository` still
+      point at `abs-organizer`; see Phase 10
+- [x] Change the `User-Agent` in `src/main/http.js` from `abs-organizer/0.1.0` to
       `snail-wrangler/0.2.0 (+https://github.com/SnailEngineering/...)` — MusicBrainz will later
-      *require* a contactable UA, so get the shape right now
+      *require* a contactable UA, so get the shape right now — the version comes from
+      `package.json` so it can never drift
 
 **Done when:** app launches on Electron 44, tests pass, an existing install's cache survives the rename.
+✅ **Done.** 155 tests pass (147 baseline + 8 new). The real install's `settings.json`, `session.json`
+and `metadata-cache.json` were copied into `~/Library/Application Support/snail-wrangler/` on first
+launch, with the old directory untouched, and the second launch correctly did nothing.
 
 ---
 
@@ -412,6 +423,9 @@ audiobooks.
         `.ico` and Linux sizes from it
   - [ ] Reuse the spiral as the in-app brand mark, replacing the inline SVG snail lifted from
         `design-sprint/home-screen.js`
+- [ ] **Rename the GitHub repo** `abs-organizer` → `snail-wrangler` (deferred here from Phase 0),
+      then update `homepage`, `repository` and the `User-Agent` URL in `src/main/http.js`, and
+      `git remote set-url origin` locally
 - [ ] DMG background for the new name
 - [ ] README rewrite: what it does, the four types, the safety model, how undo works
 - [ ] First-run experience: no libraries, clear next step
@@ -558,8 +572,8 @@ out of it; expect it to end up a thin dispatcher over the repos and the registry
 
 Not blocking; worth answering before the phase that needs them.
 
-1. **Repo rename?** `abs-organizer` → `snail-wrangler` on GitHub. Affects `homepage` and
-   `repository` in `package.json`. *(Phase 0)*
+1. ~~**Repo rename?**~~ **Answered:** rename everything locally now; leave the GitHub rename until
+   the end. `homepage` and `repository` keep pointing at `abs-organizer` until Phase 10. *(Phase 0)*
 2. **Display names per library** — the mock shows type names ("Music", "Movies"). Should two movie
    libraries be distinguishable ("Movies", "Kids Movies")? The schema supports it; the question is
    whether the add-library flow asks. *(Phase 3 — plan assumes yes, prefilled with the type name)*
