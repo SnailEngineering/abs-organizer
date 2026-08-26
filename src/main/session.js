@@ -1,11 +1,10 @@
 const path = require('path')
-const { extractAsin } = require('./media/audiobooks/asin')
 const settingsRepo = require('./db/repo/settings')
 const librariesRepo = require('./db/repo/libraries')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
 const cacheRepo = require('./db/repo/cache')
-const mediaTypes = require('./media/types')
+const mediaTypes = require('./media')
 
 // Library and scan state, and the translation between a database row and the
 // object shape the renderer works in.
@@ -111,8 +110,17 @@ function libraryOr(db, libraryId) {
 // render as a "coming soon" card instead of being hardcoded out of the list.
 function describeType(type) {
   if (!type) return null
-  const { id, label, kind, service, status, unit, metric, icon, settings } = type
-  return { id, label, kind, service, status, unit, metric, icon, settings }
+  const { id, label, kind, service, status, unit, metric, icon, settings, roles, names, capabilities } = type
+  return {
+    id, label, kind, service, status, unit, metric, icon, settings,
+    roles,
+    // The names of the differences a move would fix, so the review screen can
+    // say "fixes author folder, series number" without knowing what an
+    // audiobook is. Only a type with a name parser has them.
+    diffLabels: names ? { ...Object.fromEntries(roles.slice(0, -1).map(r => [r.id, r.label])), ...names.labels } : {},
+    diffOrder: names ? [...roles.slice(0, -1).map(r => r.id), ...names.order] : [],
+    capabilities,
+  }
 }
 
 function mediaTypeList() {
@@ -257,7 +265,12 @@ function clearScans(db, libraryId) {
 // An item row in the shape the renderer works in. Absolute paths and
 // `segments` are derived from the library root rather than stored, so
 // remounting the library somewhere else does not invalidate the scan.
-function toBook(root, item) {
+//
+// The type is optional because most readers only want the generic shape. When
+// it is given, the fields the type reads off a folder name and the scan facts
+// it kept in `extra` are merged back on, so an item rebuilt from its row is
+// indistinguishable from one fresh out of the scanner.
+function toBook(root, item, type = null) {
   const absolute = path.join(root, item.relPath)
   const book = {
     path: absolute,
@@ -265,7 +278,7 @@ function toBook(root, item) {
     depth: item.depth,
     segments: item.relPath.split(path.sep),
     folderName: item.name,
-    asin: extractAsin(item.name),
+    ...(type?.fieldsFromName?.(item.name) ?? {}),
     classification: item.classification,
     notInAuthorFolder: !!item.extra?.notInAuthorFolder,
     metadata: item.metadata,
@@ -291,10 +304,11 @@ function toBook(root, item) {
 
 // The reverse: what enrichment and the edit drawer hand back, ready for the
 // items repo.
-function toRecord(book, { matchScore = 0 } = {}) {
+function toRecord(book, { matchScore = 0, type = null } = {}) {
   return {
     relPath: book.relativePath,
-    externalId: book.metadata?.asin ?? null,
+    // Which field of the metadata is the provider's id is the type's answer.
+    externalId: type ? type.externalIdOf(book.metadata) : (book.metadata?.asin ?? null),
     metadata: book.metadata ?? null,
     matchScore,
     confidence: book.confidence ?? 0,

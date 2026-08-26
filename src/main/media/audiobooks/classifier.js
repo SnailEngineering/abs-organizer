@@ -1,4 +1,4 @@
-const { hasSeriesNumber } = require('../../structure')
+const { hasSeriesNumber } = require('./folder-name')
 
 // A trailing " (1)" is what a filesystem or a sync tool adds when it collides
 // with an existing name. Anchoring `_ep#` strictly to the end of the string

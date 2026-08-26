@@ -113,15 +113,15 @@ export default function LibraryView({
 
   // Enrichment streams results in behind the list. Patch the card if it is on
   // screen, and refresh the counts on a debounce — they move constantly during
-  // a first scan and re-querying per book would be pointless.
+  // a first scan and re-querying per item would be pointless.
   useEffect(() => {
-    const offBook = window.electron.onMetadataBook(({ scanId: id, book }) => {
+    const offItem = window.electron.onMetadataItem(({ scanId: id, item }) => {
       if (id !== scanId) return
       setWindow(w => {
-        const at = w.items.findIndex(b => b.path === book.path)
+        const at = w.items.findIndex(b => b.path === item.path)
         if (at < 0) return w
         const items = [...w.items]
-        items[at] = { ...items[at], ...book }
+        items[at] = { ...items[at], ...item }
         return { ...w, items }
       })
       clearTimeout(refreshTimer.current)
@@ -141,7 +141,7 @@ export default function LibraryView({
       }
     })
     return () => {
-      offBook()
+      offItem()
       offDone()
       clearTimeout(refreshTimer.current)
     }

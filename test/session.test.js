@@ -10,6 +10,7 @@ const librariesRepo = require('../src/main/db/repo/libraries')
 const scansRepo = require('../src/main/db/repo/scans')
 const itemsRepo = require('../src/main/db/repo/items')
 const cacheRepo = require('../src/main/db/repo/cache')
+const audiobooks = require('../src/main/media/audiobooks')
 
 // session.js is where a database row becomes the object the renderer works in,
 // and where "which library, which scan" is answered. The renderer no longer
@@ -40,8 +41,11 @@ const item = (relPath, extra = {}) => ({
   ...extra,
 })
 
+// The type is what tells `toBook` that an Audible ID can be read off a folder
+// name; without one it returns the generic shape and nothing more.
 const books = (db, scanId, root = ROOT) =>
-  itemsRepo.page(db, scanId, { filter: 'all', limit: 1000 }).items.map(i => session.toBook(root, i))
+  itemsRepo.page(db, scanId, { filter: 'all', limit: 1000 }).items
+    .map(i => session.toBook(root, i, audiobooks))
 
 // --- settings ------------------------------------------------------------
 

@@ -1,11 +1,11 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const mediaTypes = require('../src/main/media/types')
+const mediaTypes = require('../src/main/media')
 
-// The presentational half of the media-type registry. What is pinned here is
-// the shape every entry has to keep — Phase 4 grows the behavioural half around
-// these same ids — and the status pill's precedence, which is the one piece of
-// real logic on the home screen.
+// The registry every part of the app reaches a media type through. What is
+// pinned here is the interface: the description every type must have, the
+// behaviour a `ready` one must have on top of it, and the status pill's
+// precedence, which is the one piece of real logic on the home screen.
 
 test('media types: every entry carries what a card needs to render', () => {
   const seen = new Set()
@@ -26,6 +26,76 @@ test('media types: every entry carries what a card needs to render', () => {
     }
   }
   assert.deepEqual([...seen], ['audiobooks', 'movies', 'tv', 'music'])
+})
+
+// Everything a type must describe about itself, whether or not it can scan.
+const DESCRIPTION = ['label', 'kind', 'service', 'unit', 'icon', 'provider']
+
+// Everything a `ready` type must be able to do. This is the whole surface the
+// core is allowed to use — if something here is missing, a scan crashes
+// halfway through rather than being refused up front.
+const BEHAVIOUR = [
+  'detectItem', 'looksLikeItemFolder', 'fieldsFromName', 'identityOf', 'externalIdOf',
+  'extraFor', 'classifyAll', 'computeIssues', 'identify', 'search', 'fetchById',
+  'refreshById', 'propose', 'mergeOverrides', 'rebuild', 'cancel', 'resetCancel',
+]
+
+test('media types: every entry describes its path roles, innermost last', () => {
+  for (const type of mediaTypes.list()) {
+    assert.ok(Array.isArray(type.roles) && type.roles.length > 0, `${type.id} names its roles`)
+    for (const role of type.roles) {
+      assert.equal(typeof role.id, 'string')
+      assert.equal(typeof role.label, 'string', `${type.id}.${role.id} has a label for the diff UI`)
+    }
+    // The last role is the item itself; the ones before it are its containers.
+    assert.ok(type.roles.length <= 4, `${type.id} does not nest unreasonably deep`)
+  }
+})
+
+test('media types: nothing declares file renaming before Phase 7 builds the guard', () => {
+  for (const type of mediaTypes.list()) {
+    assert.ok(['folder', 'file'].includes(type.capabilities.moves), `${type.id} says what it moves`)
+    assert.equal(type.capabilities.renamesFiles, false, `${type.id} does not rename files yet`)
+  }
+})
+
+test('media types: audiobooks will never declare file renaming', () => {
+  // AudioBookshelf re-identifies moved folders by content hash. Renaming files
+  // inside a book folder breaks that, which is why this one is not a default
+  // waiting to be flipped.
+  const audiobooks = mediaTypes.get('audiobooks')
+  assert.equal(audiobooks.capabilities.moves, 'folder')
+  assert.equal(audiobooks.capabilities.renamesFiles, false)
+})
+
+test('media types: a ready type implements the whole interface', () => {
+  const ready = mediaTypes.list().filter(t => t.status === 'ready')
+  assert.ok(ready.length > 0, 'at least one type can actually scan')
+
+  for (const type of ready) {
+    for (const field of DESCRIPTION) {
+      assert.equal(typeof type[field], 'string', `${type.id}.${field}`)
+    }
+    for (const method of BEHAVIOUR) {
+      assert.equal(typeof type[method], 'function', `${type.id}.${method} is implemented`)
+    }
+    // The diff needs a name parser for the last role.
+    assert.equal(typeof type.names.parse, 'function', `${type.id}.names.parse`)
+    assert.equal(typeof type.names.compare, 'function', `${type.id}.names.compare`)
+    assert.ok(Array.isArray(type.names.structural), `${type.id}.names.structural`)
+    for (const key of type.names.order) {
+      assert.equal(typeof type.names.labels[key], 'string', `${type.id}.names.labels.${key}`)
+    }
+    for (const key of type.names.structural) {
+      assert.ok(type.names.order.includes(key), `${type.id}: ${key} is comparable and labelled`)
+    }
+  }
+})
+
+test('media types: a type that cannot scan is refused, not called half-implemented', () => {
+  assert.equal(mediaTypes.ready('audiobooks').id, 'audiobooks')
+  assert.throws(() => mediaTypes.ready('movies'), /aren't supported yet/)
+  assert.throws(() => mediaTypes.ready('vhs'), /unknown media type/)
 })
 
 test('media types: audiobooks is the one that ships, the rest are coming soon', () => {

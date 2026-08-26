@@ -3,7 +3,7 @@ import React from 'react'
 // A media type declares the settings it needs — the Audible region, a TMDB key
 // — and both the add-library flow and the settings screen render that list
 // rather than knowing what an audiobook library wants. See `settings` in
-// `src/main/media/types.js`.
+// `src/main/media/`.
 
 export function SettingsField({ field, value, onChange }) {
   const id = `field-${field.id}`

@@ -58,13 +58,13 @@ export default function App() {
     boot()
 
     const unScan = window.electron.onScanProgress(setScanProgress)
-    const unBook = window.electron.onMetadataBook(({ done, total }) => setEnrichProgress({ done, total }))
+    const unItem = window.electron.onMetadataItem(({ done, total }) => setEnrichProgress({ done, total }))
     const unDone = window.electron.onMetadataDone(stats => {
       setEnrichProgress(null)
       setScanInfo(prev => ({ ...(prev ?? {}), ...stats }))
     })
     const unExec = window.electron.onExecuteProgress(setExecuteProgress)
-    return () => { unScan(); unBook(); unDone(); unExec() }
+    return () => { unScan(); unItem(); unDone(); unExec() }
   }, [refreshCards])
 
   function openScan(current) {

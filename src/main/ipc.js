@@ -2,27 +2,20 @@ const { ipcMain, dialog, nativeTheme } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const scanner = require('./scanner')
-const classifier = require('./media/audiobooks/classifier')
-const audiobookDetect = require('./media/audiobooks/detect')
-const audnexus = require('./media/audiobooks/audnexus')
 const executor = require('./executor')
 const session = require('./session')
 const filters = require('./filters')
-const { computeIssues } = require('./media/audiobooks/issues')
 const { preflight } = require('./preflight')
 const history = require('./history')
-const { diffLocation, parseBookFolder } = require('./structure')
-const { compact } = require('./match')
 const { findDuplicates } = require('../shared/duplicates.mjs')
 const { backgroundFor } = require('../shared/theme.mjs')
-const mediaTypes = require('./media/types')
+const mediaTypes = require('./media')
 const cacheRepo = require('./db/repo/cache')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
 const movesRepo = require('./db/repo/moves')
 const { transaction } = require('./db')
 
-const PROVIDER = 'audnexus'
 
 // How many enriched books to gather before writing them. Each write is an
 // indexed UPDATE, so the batch is only about amortising transaction overhead
@@ -35,11 +28,14 @@ const WRITE_BATCH = 25
 const KEEP_SCANS = 3
 
 function registerHandlers(win, db) {
-  const cache = cacheRepo.forProvider(db, PROVIDER)
-
   // Scans are per library and run independently: starting or cancelling one
   // must not touch another library's. Keyed by library id.
   const enrichments = new Map()
+
+  // Everything below reaches a media type through these two, never past them.
+  // `ready` refuses a type whose phase has not landed, in one message.
+  const typeFor = library => mediaTypes.ready(library.mediaType)
+  const cacheFor = type => cacheRepo.forProvider(db, type.provider)
 
   // A scan belongs to exactly one library, and every path in it is relative to
   // that library's root — so the root has to be looked up, never assumed.
@@ -140,10 +136,13 @@ function registerHandlers(win, db) {
 
   // --- enrichment ---------------------------------------------------------
 
-  // Turn one scanned folder into a full book record: metadata lookup,
-  // proposed destination, structural diff and issues.
-  async function enrichBook(item, libraryPath, region, carriedOver) {
-    const cached = (item.asin && carriedOver.get(item.asin)) || carriedOver.get(item.relativePath) || null
+  // Turn one scanned folder into a full item record: metadata lookup, proposed
+  // destination, structural diff and issues. Every step is the media type's;
+  // the order they happen in is the app's.
+  async function enrichItem(item, run, carriedOver) {
+    const { type, cache, libraryPath, region } = run
+    const identity = type.identityOf?.(item) ?? null
+    const cached = (identity && carriedOver.get(identity)) || carriedOver.get(item.relativePath) || null
 
     let metadata = cached
     let lookupError = null
@@ -152,7 +151,7 @@ function registerHandlers(win, db) {
 
     let stale = false
     if (!metadata) {
-      const res = await audnexus.fetchMetadata(item, cache, { region })
+      const res = await type.identify(item, cache, { region })
       metadata = res.metadata
       lookupError = res.error
       matchScore = res.matchScore ?? 0
@@ -161,40 +160,24 @@ function registerHandlers(win, db) {
     }
 
     if (metadata) {
-      let proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore })
-      let proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
-      let diff = diffLocation(item.relativePath, proposedRelativePath)
-
-      // Both the short title and the full official one are legitimate names.
-      // If the folder already uses either, keep what it has rather than
-      // renaming it to the other — the job is fixing bad names, not churning
-      // good ones. "The Lion: Son of the Forest" should not become "The Lion".
-      if (diff.title) {
-        const current = parseBookFolder(item.folderName).title
-        const accepted = audnexus.acceptableTitles(metadata)
-          .some(t => compact(t) === compact(current))
-        if (accepted) {
-          proposal = audnexus.buildProposal(item, metadata, libraryPath, { matchScore, keepTitle: current })
-          proposedRelativePath = path.relative(libraryPath, proposal.proposedPath)
-          diff = diffLocation(item.relativePath, proposedRelativePath)
-        }
-      }
+      const { proposal, proposedRelativePath, diff } =
+        type.propose(item, metadata, libraryPath, { matchScore })
       return {
         stale,
         matchScore,
-        book: {
+        item: {
           ...proposal,
           proposedRelativePath,
           diff,
           // Any difference is offerable; `structural` is what separates a
-          // misplaced book from a cosmetic one. Cosmetic changes stay out of
+          // misplaced item from a cosmetic one. Cosmetic changes stay out of
           // the issue counts and out of bulk selection, but the user can still
           // see the proposed name and approve it — suppressing them entirely
-          // made title cleanup impossible except one book at a time.
+          // made title cleanup impossible except one item at a time.
           changed: diff.changed,
           structural: diff.structural,
           cosmetic: diff.cosmetic,
-          issues: computeIssues(item, metadata, diff),
+          issues: type.computeIssues(item, metadata, diff),
           lookupError: null,
           pending: false,
         },
@@ -203,14 +186,14 @@ function registerHandlers(win, db) {
       }
     }
 
-    const issues = computeIssues(item, null)
+    const issues = type.computeIssues(item, null)
     if (lookupError) {
       issues.push({ code: 'lookup_error', label: `Lookup failed: ${lookupError}`, severity: 'error' })
     }
     return {
       stale: false,
       matchScore: 0,
-      book: {
+      item: {
         ...item,
         metadata: null,
         proposedPath: null,
@@ -243,16 +226,10 @@ function registerHandlers(win, db) {
   // changing a proposal under a user who has already approved it would trip
   // preflight's "proposal changed since scan" guard. The refreshed data is
   // there for the next scan.
-  async function refreshStale(run, asins, region) {
-    for (const asin of asins) {
+  async function refreshStale(run, ids) {
+    for (const id of ids) {
       if (run.cancelled) break
-      const res = await audnexus.fetchByAsin(asin, region)
-      if (res.data) {
-        cache.setById(asin, { metadata: audnexus.normalize(res.data) })
-      } else if (res.notFound && res.reason !== 'region_unavailable') {
-        cache.setById(asin, { metadata: null, notFound: true, reason: res.reason })
-      }
-      // A network error leaves the stale entry in place to be retried later.
+      await run.type.refreshById(id, run.cache, { region: run.region })
     }
   }
 
@@ -262,11 +239,11 @@ function registerHandlers(win, db) {
   // enrichment runs behind the library: results stream in per book and are
   // written as they arrive.
   async function runEnrichment(run, items, carriedOver) {
-    const { libraryId, scanId, libraryPath, region } = run
+    const { libraryId, scanId, type } = run
     let done = 0
     let apiCalls = 0
     let apiErrors = 0
-    const staleAsins = new Set()
+    const staleIds = new Set()
 
     run.pending = []
     run.stats = () => ({
@@ -288,18 +265,18 @@ function registerHandlers(win, db) {
     for (const item of items) {
       if (run.cancelled) break
 
-      const { book, usedApi, lookupError, stale, matchScore } =
-        await enrichBook(item, libraryPath, region, carriedOver)
+      const { item: enriched, usedApi, lookupError, stale, matchScore } =
+        await enrichItem(item, run, carriedOver)
       done++
       if (usedApi) apiCalls++
       if (lookupError) apiErrors++
-      if (stale && book.metadata?.asin) staleAsins.add(book.metadata.asin)
+      if (stale && enriched.metadata?.asin) staleIds.add(enriched.metadata.asin)
 
-      run.pending.push(session.toRecord(book, { matchScore }))
+      run.pending.push(session.toRecord(enriched, { matchScore, type }))
       if (run.pending.length >= WRITE_BATCH) flush(run)
 
       if (!win.isDestroyed()) {
-        win.webContents.send('metadata:book', { libraryId, scanId, book, done, total: items.length })
+        win.webContents.send('metadata:item', { libraryId, scanId, item: enriched, done, total: items.length })
       }
     }
 
@@ -314,13 +291,14 @@ function registerHandlers(win, db) {
 
     // Not awaited: the library is already usable and this only warms the cache
     // for next time.
-    if (staleAsins.size > 0 && !run.cancelled) {
-      refreshStale(run, staleAsins, region).catch(() => {})
+    if (staleIds.size > 0 && !run.cancelled) {
+      refreshStale(run, staleIds).catch(() => {})
     }
   }
 
-  // Metadata already resolved by a previous scan of this library, keyed by
-  // ASIN and by relative path, so a rescan does not re-fetch a known book.
+  // Metadata already resolved by a previous scan of this library, keyed by the
+  // type's own identity and by relative path, so a rescan does not re-fetch
+  // something it already knows.
   function carryOverFrom(libraryId) {
     const previous = scansRepo.latest(db, libraryId)
     const carried = new Map()
@@ -340,11 +318,9 @@ function registerHandlers(win, db) {
     const library = session.libraryOr(db, libraryId)
     if (!library) throw new Error('no library to scan')
     // A type whose phase has not landed has no scanner to run. The home screen
-    // renders it as "coming soon" and offers no Scan button; this is the guard
-    // behind that, so a stale renderer cannot start something that isn't there.
-    if (!mediaTypes.isReady(library.mediaType)) {
-      throw new Error(`${mediaTypes.get(library.mediaType)?.label ?? library.mediaType} libraries aren't supported yet`)
-    }
+    // renders it as "coming soon" and offers no Scan button; `ready` is the
+    // guard behind that, so a stale renderer cannot start what isn't there.
+    const type = typeFor(library)
 
     // Only this library's lookups are stopped — another library's scan is none
     // of this one's business.
@@ -356,24 +332,26 @@ function registerHandlers(win, db) {
     const carriedOver = carryOverFrom(library.id)
     const previous = scansRepo.latest(db, library.id)
 
-    audnexus.resetCancel()
+    type.resetCancel()
 
     const progress = (phase, message, value) =>
       win.webContents.send('scan:progress', { libraryId: library.id, phase, message, progress: value })
 
+    const noun = n => (n === 1 ? type.unit.replace(/s$/i, '') : type.unit).toLowerCase()
+
     progress('scanning', 'Walking library…', 0.05)
     const { items: folders, skipped } = await scanner.scan(libraryPath, {
-      detectItem: audiobookDetect.detectItem,
+      detectItem: type.detectItem,
       onProgress: ({ visited, found }) => {
-        progress('scanning', `Walking library — ${found} book${found !== 1 ? 's' : ''} in ${visited} folders…`, 0.05)
+        progress('scanning', `Walking library — ${found} ${noun(found)} in ${visited} folders…`, 0.05)
       },
     })
 
     progress('classifying', `Classifying ${folders.length} folders…`, 0.5)
-    const classified = classifier.classifyAll(folders)
+    const classified = type.classifyAll(folders)
 
-    // Every book starts as a placeholder so the library is browsable at once.
-    const books = classified.map(item => ({
+    // Every item starts as a placeholder so the library is browsable at once.
+    const items = classified.map(item => ({
       ...item,
       metadata: null,
       proposedPath: null,
@@ -382,7 +360,7 @@ function registerHandlers(win, db) {
       changed: false,
       cosmetic: false,
       diff: null,
-      issues: computeIssues(item, null),
+      issues: type.computeIssues(item, null),
       lookupError: null,
       pending: true,
     }))
@@ -391,22 +369,21 @@ function registerHandlers(win, db) {
     const scanId = transaction(db, () => {
       const id = scansRepo.start(db, library.id, {
         startedAt,
-        status: books.length > 0 ? 'enriching' : 'done',
-        discovered: books.length,
+        status: items.length > 0 ? 'enriching' : 'done',
+        discovered: items.length,
       })
       itemsRepo.insertMany(db, {
         libraryId: library.id,
         scanId: id,
-        items: books.map(book => ({
-          ...session.toRecord(book),
-          name: book.folderName,
-          depth: book.depth,
-          kind: 'folder',
-          classification: book.classification,
-          extra: {
-            ...(book.notInAuthorFolder ? { notInAuthorFolder: true } : {}),
-            ...(book.multiDisc ? { multiDisc: true, discCount: book.discCount ?? null } : {}),
-          },
+        items: items.map(item => ({
+          ...session.toRecord(item, { type }),
+          name: item.folderName,
+          depth: item.depth,
+          kind: type.capabilities.moves,
+          classification: item.classification,
+          // The scan facts with no column of their own. Which facts those are
+          // is the type's business — every one of them will have its own.
+          extra: type.extraFor?.(item) ?? {},
         })),
       })
       scansRepo.addSkipped(db, id, skipped)
@@ -417,10 +394,10 @@ function registerHandlers(win, db) {
       return id
     })
 
-    progress('done', `${books.length} books found`, 1)
+    progress('done', `${items.length} ${noun(items.length)} found`, 1)
 
     const run = {
-      libraryId: library.id, scanId, libraryPath, region,
+      libraryId: library.id, scanId, type, cache: cacheFor(type), libraryPath, region,
       cancelled: false, pending: [], stats: () => ({}),
     }
     enrichments.set(library.id, run)
@@ -440,7 +417,7 @@ function registerHandlers(win, db) {
       flush(run)
     }
     // The rate limiter and any request already in flight are process-wide.
-    audnexus.cancel()
+    mediaTypes.get(library?.mediaType)?.cancel?.()
     return true
   })
 
@@ -453,9 +430,10 @@ function registerHandlers(win, db) {
   ipcMain.handle('items:counts', (_, scanId) => itemsRepo.counts(db, scanId))
 
   ipcMain.handle('items:page', (_, scanId, options) => {
-    const root = scanLibrary(scanId).rootPath
+    const library = scanLibrary(scanId)
+    const type = mediaTypes.get(library.mediaType)
     const { items, total, offset } = itemsRepo.page(db, scanId, options)
-    return { items: items.map(item => session.toBook(root, item)), total, offset }
+    return { items: items.map(item => session.toBook(library.rootPath, item, type)), total, offset }
   })
 
   ipcMain.handle('items:action-counts', (_, scanId, options) => {
@@ -479,8 +457,9 @@ function registerHandlers(win, db) {
   })
 
   ipcMain.handle('items:approved', (_, scanId) => {
-    const root = scanLibrary(scanId).rootPath
-    return itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(root, item))
+    const library = scanLibrary(scanId)
+    const type = mediaTypes.get(library.mediaType)
+    return itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(library.rootPath, item, type))
   })
 
   // Duplicate grouping is scan-wide by nature — the second copy of a book is
@@ -506,45 +485,44 @@ function registerHandlers(win, db) {
 
   // --- lookups and edits ---------------------------------------------------
 
-  const regionOf = libraryId =>
-    session.libraryOr(db, libraryId)?.options?.region ?? session.DEFAULT_REGION
+  // The edit drawer's two provider calls. Which provider that is, and what an
+  // id looks like, is the type's business.
+  function lookupContext(libraryId) {
+    const library = session.libraryOr(db, libraryId)
+    if (!library) throw new Error('no library')
+    return {
+      type: typeFor(library),
+      options: { region: library.options?.region ?? session.DEFAULT_REGION },
+    }
+  }
 
-  ipcMain.handle('audnexus:search', async (_, { libraryId, title, author }) =>
-    audnexus.searchTitleMulti(title, author, { region: regionOf(libraryId) }))
+  ipcMain.handle('metadata:search', async (_, { libraryId, title, author }) => {
+    const { type, options } = lookupContext(libraryId)
+    return type.search(title, author, options)
+  })
 
-  ipcMain.handle('audnexus:fetch-by-asin', async (_, { libraryId, asin }) =>
-    audnexus.fetchOneByAsin(asin, { region: regionOf(libraryId) }))
+  ipcMain.handle('metadata:fetch-by-id', async (_, { libraryId, id }) => {
+    const { type, options } = lookupContext(libraryId)
+    return type.fetchById(id, options)
+  })
 
-  // Apply the edit drawer's overrides on top of a book's existing metadata and
+  // Apply the edit drawer's overrides on top of an item's existing metadata and
   // work out where it would land. Pure: no write, so it is safe to call on
   // every keystroke for the live preview.
-  function computeOverride(scanId, bookPath, overrides) {
-    const root = scanLibrary(scanId).rootPath
-    const relPath = session.relativeWithin(root, bookPath)
+  function computeOverride(scanId, itemPath, overrides) {
+    const library = scanLibrary(scanId)
+    const type = typeFor(library)
+    const root = library.rootPath
+
+    const relPath = session.relativeWithin(root, itemPath)
     if (!relPath) return null
-    const item = itemsRepo.getByRelPath(db, scanId, relPath)
-    if (!item) return null
-    const book = session.toBook(root, item)
+    const row = itemsRepo.getByRelPath(db, scanId, relPath)
+    if (!row) return null
 
-    const merged = {
-      asin: overrides.asin ?? book.metadata?.asin ?? null,
-      title: overrides.title ?? book.metadata?.title ?? book.folderName,
-      authors: overrides.author
-        ? [overrides.author]
-        : (book.metadata?.authors ?? []),
-      seriesName: overrides.seriesName !== undefined
-        ? (overrides.seriesName || null)
-        : book.metadata?.seriesName ?? null,
-      seriesPosition: overrides.seriesPosition !== undefined
-        ? (overrides.seriesPosition === '' ? null : overrides.seriesPosition)
-        : book.metadata?.seriesPosition ?? null,
-      coverUrl: overrides.coverUrl ?? book.metadata?.coverUrl ?? null,
-    }
-
-    const rebuilt = audnexus.buildProposal(book, merged, root)
-    const proposedRelativePath = path.relative(root, rebuilt.proposedPath)
-    const diff = diffLocation(book.relativePath, proposedRelativePath)
-    return { root, book, merged, rebuilt, diff, proposedRelativePath }
+    const item = session.toBook(root, row, type)
+    const merged = type.mergeOverrides(item, overrides)
+    const { proposal, proposedRelativePath, diff } = type.rebuild(item, merged, root)
+    return { root, type, item, merged, rebuilt: proposal, diff, proposedRelativePath }
   }
 
   // Preview only — deliberately does not write. The drawer used to reach for
@@ -565,14 +543,14 @@ function registerHandlers(win, db) {
   ipcMain.handle('proposals:rebuild', (_, { scanId, bookPath, overrides }) => {
     const result = computeOverride(scanId, bookPath, overrides)
     if (!result) return null
-    const { root, book, merged, rebuilt, diff, proposedRelativePath } = result
+    const { root, type, item, merged, rebuilt, diff, proposedRelativePath } = result
 
     // A hand-edited match is an explicit instruction, so any difference it
     // produces counts as a fix — including a title-only rename the automatic
     // pass would have dismissed as cosmetic. It is stored on the item and never
     // written back to the shared metadata cache.
-    const updated = itemsRepo.applyEdit(db, scanId, book.relativePath, {
-      externalId: merged.asin ?? null,
+    const updated = itemsRepo.applyEdit(db, scanId, item.relativePath, {
+      externalId: type.externalIdOf(merged),
       metadata: merged,
       confidence: rebuilt.confidence,
       proposedRelPath: proposedRelativePath,
@@ -580,13 +558,14 @@ function registerHandlers(win, db) {
       structural: diff.structural,
       cosmetic: false,
     })
-    return updated ? session.toBook(root, updated) : null
+    return updated ? session.toBook(root, updated, type) : null
   })
 
   // --- executing ----------------------------------------------------------
 
   ipcMain.handle('proposals:execute', async (_, { scanId, approved }) => {
     const library = scanLibrary(scanId)
+    const type = typeFor(library)
     const libraryPath = library.rootPath
 
     // Commit anything enrichment is still holding, so preflight compares
@@ -597,11 +576,11 @@ function registerHandlers(win, db) {
     // executed. Preflight rejects any whose proposal has moved on since the
     // user confirmed it.
     const trusted = {
-      items: itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(libraryPath, item)),
+      items: itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(libraryPath, item, type)),
     }
 
     const checks = preflight(approved, trusted, libraryPath, {
-      looksLikeItemFolder: audiobookDetect.looksLikeItemFolder,
+      looksLikeItemFolder: type.looksLikeItemFolder,
     })
     const passing = approved.filter((_, i) => checks[i].ok)
     const batchId = passing.length > 0 ? executor.planBatch(libraryPath, passing) : null

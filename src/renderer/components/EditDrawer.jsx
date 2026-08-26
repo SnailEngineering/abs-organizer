@@ -95,7 +95,7 @@ export default function EditDrawer({ book, libraryId, scanId, onClose, onApplied
     setSearching(true)
     setSearchError(null)
     const q = searchQuery.trim() || fields.title
-    const res = await window.electron.searchAudnexus(libraryId, q, fields.author || null)
+    const res = await window.electron.searchMetadata(libraryId, q, fields.author || null)
     setSearching(false)
     setSearchError(res.error)
     setSearchResults(res.results)

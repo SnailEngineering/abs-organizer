@@ -2,7 +2,15 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 
-const { parseBookFolder, diffLocation, describeDiff, sameNumber, hasSeriesNumber } = require('../src/main/structure')
+const { diffLocation: diffFor, describeDiff: describeFor, sameNumber } = require('../src/main/structure')
+const { parseBookFolder, hasSeriesNumber } = require('../src/main/media/audiobooks/folder-name')
+const audiobooks = require('../src/main/media/audiobooks')
+
+// The diff is role-driven now: what a path segment means, and how the last
+// one's name is read, come from the media type. These fixtures are audiobooks,
+// so that is the type handed in — the assertions are unchanged.
+const diffLocation = (a, b) => diffFor(a, b, audiobooks)
+const describeDiff = diff => describeFor(diff, audiobooks)
 
 const rel = (...p) => p.join(path.sep)
 

@@ -66,12 +66,13 @@ contextBridge.exposeInMainWorld('electron', {
   planUndo: (libraryId, batchId) => ipcRenderer.invoke('history:plan-undo', libraryId, batchId),
   undoBatch: (libraryId, batchId) => ipcRenderer.invoke('history:undo', libraryId, batchId),
 
-  searchAudnexus: (libraryId, title, author) =>
-    ipcRenderer.invoke('audnexus:search', { libraryId, title, author }),
-  fetchByAsin: (libraryId, asin) => ipcRenderer.invoke('audnexus:fetch-by-asin', { libraryId, asin }),
+  // The provider behind these is whichever one the library's media type uses.
+  searchMetadata: (libraryId, title, author) =>
+    ipcRenderer.invoke('metadata:search', { libraryId, title, author }),
+  fetchMetadataById: (libraryId, id) => ipcRenderer.invoke('metadata:fetch-by-id', { libraryId, id }),
 
   onScanProgress: on('scan:progress'),
-  onMetadataBook: on('metadata:book'),
+  onMetadataItem: on('metadata:item'),
   onMetadataDone: on('metadata:done'),
   onExecuteProgress: on('execute:progress'),
 })

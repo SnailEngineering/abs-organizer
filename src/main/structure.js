@@ -1,58 +1,22 @@
 const path = require('path')
-const { extractAsin, sameAsin, ASIN_BODY } = require('./media/audiobooks/asin')
 
-// Compare a book's current location against its proposed one component by
+// Compare an item's current location against its proposed one, component by
 // component, so the app can tell a structural fix from cosmetic drift.
 //
-// This matters because metadata is fetched for every book, clean ones
-// included, and Audnexus/Audible titles routinely carry a subtitle the folder
+// This matters because metadata is fetched for every item, correctly-filed
+// ones included, and provider titles routinely carry a subtitle the folder
 // omits ("Oathbringer" vs "Oathbringer: Book Three of the Stormlight
-// Archive"). Without this distinction a correctly-filed library produces
-// hundreds of proposals that move nothing into a better shape and only
-// rewrite the title text.
-
-const NUMBERED_RE = /^(\d+(?:\.\d+)?)\s*-\s*(.*)$/
-
-// Some libraries carry the series position as a bracketed prefix —
-// "[01] The Original Adventures of Hank the Cowdog". That is a numbering
-// convention, not a broken name, and reading the position out of it means the
-// diff reports a folder that needs restyling rather than one that has no
-// position at all. Letter-prefixed forms like "[A1]" are left alone: what the
-// letter means is anyone's guess, so guessing a number would be worse than
-// leaving the prefix in the title where a person can see it.
-const BRACKET_NUMBER_RE = /^\[(\d+(?:\.\d+)?)\]\s*(.+)$/
-const ASIN_SUFFIX_RE = new RegExp(`\\s*\\[${ASIN_BODY}\\]\\s*$`, 'i')
-
-// Split "01 - The Way of Kings [B003P2WO5E]" into its parts.
-function parseBookFolder(name) {
-  let rest = String(name ?? '').trim()
-  let number = null
-  let asin = null
-  let bracketPrefixed = false
-
-  const numbered = rest.match(NUMBERED_RE)
-  if (numbered) {
-    number = numbered[1]
-    rest = numbered[2].trim()
-  } else {
-    const bracketed = rest.match(BRACKET_NUMBER_RE)
-    if (bracketed) {
-      number = bracketed[1]
-      rest = bracketed[2].trim()
-      bracketPrefixed = true
-    }
-  }
-
-  if (ASIN_SUFFIX_RE.test(rest)) {
-    asin = extractAsin(rest)
-    rest = rest.replace(ASIN_SUFFIX_RE, '').trim()
-  }
-
-  return { number, title: rest, asin, bracketPrefixed }
-}
+// Archive"). Without this distinction a tidy library produces hundreds of
+// proposals that move nothing into a better shape and only rewrite text.
+//
+// Nothing here knows what a path segment means. A media type names its roles —
+// audiobooks are author / series / book, TV will be show / season / episode —
+// and supplies the parser and comparer for the last one, which is the only
+// segment whose *name* carries structure.
 
 // Numbers compare by value, not by text, so "1" and "01" are the same
-// position and only differ in padding.
+// position and only differ in padding. Shared because every type that numbers
+// anything needs it.
 function sameNumber(a, b) {
   if (a == null && b == null) return true
   if (a == null || b == null) return false
@@ -62,40 +26,43 @@ function sameNumber(a, b) {
   return x === y
 }
 
-// Break a library-relative path into the roles this app cares about.
-// The last segment is always the book folder; what precedes it is author,
-// or author and series.
-function describeLocation(relativePath) {
+// Break a library-relative path into the roles the media type cares about.
+//
+// The last role is always the item folder. The roles before it are its
+// containers, filled from the outside in and present only when the path is
+// deep enough to have them: a book two levels down has an author and no
+// series, which is a real arrangement rather than a missing segment.
+function describeLocation(relativePath, { roles, names }) {
   const segments = String(relativePath ?? '').split(path.sep).filter(Boolean)
+  const containers = roles.slice(0, -1)
   const folderName = segments[segments.length - 1] ?? ''
-  return {
-    author: segments.length >= 2 ? segments[0] : null,
-    series: segments.length >= 3 ? segments[1] : null,
-    folderName,
-    ...parseBookFolder(folderName),
-  }
+
+  const out = { folderName }
+  containers.forEach((role, i) => {
+    out[role.id] = segments.length >= i + 2 ? segments[i] : null
+  })
+  return { ...out, ...names.parse(folderName) }
 }
 
 // Returns which components differ, plus two summary flags:
-//   structural — the book is in the wrong place, or its number/ASIN is wrong
+//   structural — the item is in the wrong place, or its number/id is wrong
 //   cosmetic   — everything is in the right place and only the title text
 //                differs, i.e. renaming would not improve the organisation
-function diffLocation(currentRelative, proposedRelative) {
-  const a = describeLocation(currentRelative)
-  const b = describeLocation(proposedRelative)
+function diffLocation(currentRelative, proposedRelative, type) {
+  const { roles, names } = type
+  const a = describeLocation(currentRelative, type)
+  const b = describeLocation(proposedRelative, type)
 
-  const parts = {
-    author: a.author !== b.author,
-    series: a.series !== b.series,
-    number: !sameNumber(a.number, b.number),
-    padding: sameNumber(a.number, b.number) &&
-      (String(a.number) !== String(b.number) || a.bracketPrefixed !== b.bracketPrefixed),
-    asin: !sameAsin(a.asin, b.asin),
-    title: a.title !== b.title,
-  }
+  const containers = roles.slice(0, -1)
+  const parts = {}
+  for (const role of containers) parts[role.id] = a[role.id] !== b[role.id]
+  Object.assign(parts, names.compare(a, b))
 
-  const structural = parts.author || parts.series || parts.number || parts.asin
-  const any = structural || parts.title || parts.padding
+  // Being in the wrong container is always structural; which parts of the
+  // *name* are is the type's call.
+  const structural =
+    containers.some(role => parts[role.id]) || names.structural.some(key => parts[key])
+  const any = Object.values(parts).some(Boolean)
 
   return {
     ...parts,
@@ -107,24 +74,18 @@ function diffLocation(currentRelative, proposedRelative) {
   }
 }
 
-// Human-readable list of what a move would actually correct.
-function describeDiff(diff) {
+// Human-readable list of what a move would actually correct, containers first
+// and then the name, in the order the type declares.
+function describeDiff(diff, { roles, names }) {
+  if (!diff) return []
   const out = []
-  if (diff.author) out.push('author folder')
-  if (diff.series) out.push('series folder')
-  if (diff.number) out.push('series number')
-  if (diff.asin) out.push('Audible ID')
-  if (diff.padding) out.push('number style')
-  if (diff.title) out.push('title spelling')
+  for (const role of roles.slice(0, -1)) {
+    if (diff[role.id]) out.push(role.label)
+  }
+  for (const key of names.order) {
+    if (diff[key]) out.push(names.labels[key])
+  }
   return out
 }
 
-// True when a folder name already states its series position, in either the
-// target `## - Title` style or the bracketed `[##] Title` style.
-function hasSeriesNumber(folderName) {
-  return parseBookFolder(folderName).number != null
-}
-
-module.exports = {
-  parseBookFolder, describeLocation, diffLocation, describeDiff, sameNumber, hasSeriesNumber,
-}
+module.exports = { describeLocation, diffLocation, describeDiff, sameNumber }
