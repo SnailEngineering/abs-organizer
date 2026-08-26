@@ -139,7 +139,7 @@ async function moveFolder(proposal, libraryPath, batchId) {
   }
 }
 
-// Tidy up the author or series folder a book just vacated. Bounded by the
+// Tidy up the container folders an item just vacated. Bounded by the
 // library root: an unguarded walk upwards from an arbitrary path has no
 // business calling rmdir, even where the current call sites cannot reach
 // past it.

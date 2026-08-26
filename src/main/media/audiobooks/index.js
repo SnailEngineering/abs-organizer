@@ -43,6 +43,10 @@ const audiobooks = {
   // The fourth card metric — the one that differs per type.
   metric: { id: 'cachedLookups', label: 'Cached lookups' },
   provider: 'audnexus',
+  // What this provider's id is called, and which metadata field holds it, for
+  // the parts of the UI that mention it.
+  idLabel: 'Audible ID',
+  idField: 'asin',
   icon: '<path d="M9 27v-3a15 15 0 0 1 30 0v3M9 27h5a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H12a3 3 0 0 1-3-3v-10ZM39 27h-5a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h2a3 3 0 0 0 3-3V27Z"/>',
 
   // What the add-library flow and the settings screen ask for. A field marked

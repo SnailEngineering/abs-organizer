@@ -352,7 +352,7 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 .filter-tab.active .filter-count { background: rgba(0,0,0,0.25); }
 
-.book-list {
+.item-list {
   flex: 1; overflow-y: auto;
   padding: 0.75rem 1.25rem; display: flex; flex-direction: column; gap: 0.45rem;
 }
@@ -371,20 +371,20 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
 .badges { display: flex; gap: 0.35rem; flex-wrap: wrap; }
 
-.book-card {
+.item-card {
   display: flex; align-items: flex-start; gap: 0.875rem; padding: 0.75rem 0.875rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   transition: border-color 0.12s, opacity 0.12s;
 }
-.book-card.clean { opacity: 0.5; border-color: transparent; }
-.book-card.clean:hover { opacity: 0.85; border-color: var(--border); }
-.book-card.has-issues { border-left: 2px solid var(--warning); }
-.book-card.has-issues.approved { border-color: var(--success); border-left-color: var(--success); }
+.item-card.clean { opacity: 0.5; border-color: transparent; }
+.item-card.clean:hover { opacity: 0.85; border-color: var(--border); }
+.item-card.has-issues { border-left: 2px solid var(--warning); }
+.item-card.has-issues.approved { border-color: var(--success); border-left-color: var(--success); }
 
-.book-title-line { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
-.book-title { font-size: 0.875rem; font-weight: 600; color: var(--text); }
-.book-series { font-size: 0.75rem; color: var(--text-muted); }
-.book-author { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.1rem; }
+.item-title-line { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.item-title { font-size: 0.875rem; font-weight: 600; color: var(--text); }
+.item-series { font-size: 0.75rem; color: var(--text-muted); }
+.item-author { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.1rem; }
 .confidence-line { font-size: 0.68rem; color: var(--text-muted); margin-top: 0.1rem; }
 
 /* Severity badge variants */
@@ -530,11 +530,11 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 .notice-progress > *:not(.notice-bar) { position: relative; }
 
-.book-card.pending { opacity: 0.6; border-style: dashed; }
+.item-card.pending { opacity: 0.6; border-style: dashed; }
 .pending-note { font-size: 0.7rem; color: var(--text-muted); }
 
 /* --- Keyboard navigation --- */
-.book-card.focused { outline: 2px solid var(--primary); outline-offset: 1px; }
+.item-card.focused { outline: 2px solid var(--primary); outline-offset: 1px; }
 .list-more { display: flex; justify-content: center; padding: 0.75rem 0 1.5rem; }
 .shortcut-hint {
   display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap;
@@ -548,7 +548,7 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 
 /* --- Duplicate resolution --- */
-.book-card.stood-down { opacity: 0.62; }
+.item-card.stood-down { opacity: 0.62; }
 .dup-panel {
   margin-top: 0.4rem; padding: 0.5rem 0.65rem;
   background: color-mix(in srgb, var(--danger) 8%, transparent);

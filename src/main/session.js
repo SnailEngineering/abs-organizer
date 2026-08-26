@@ -110,9 +110,9 @@ function libraryOr(db, libraryId) {
 // render as a "coming soon" card instead of being hardcoded out of the list.
 function describeType(type) {
   if (!type) return null
-  const { id, label, kind, service, status, unit, metric, icon, settings, roles, names, capabilities } = type
+  const { id, label, kind, service, status, unit, metric, icon, settings, roles, names, capabilities, idLabel, idField } = type
   return {
-    id, label, kind, service, status, unit, metric, icon, settings,
+    id, label, kind, service, status, unit, metric, icon, settings, idLabel, idField,
     roles,
     // The names of the differences a move would fix, so the review screen can
     // say "fixes author folder, series number" without knowing what an
@@ -125,6 +125,11 @@ function describeType(type) {
 
 function mediaTypeList() {
   return mediaTypes.list().map(describeType)
+}
+
+function describeTypeFor(db, libraryId) {
+  const library = libraryOr(db, libraryId)
+  return library ? describeType(mediaTypes.get(library.mediaType)) : null
 }
 
 // The fourth card metric, which differs per type. Only a type whose phase has
@@ -260,7 +265,7 @@ function clearScans(db, libraryId) {
   return true
 }
 
-// --- item ↔ book ---------------------------------------------------------
+// --- row ↔ item ----------------------------------------------------------
 
 // An item row in the shape the renderer works in. Absolute paths and
 // `segments` are derived from the library root rather than stored, so
@@ -270,9 +275,9 @@ function clearScans(db, libraryId) {
 // it is given, the fields the type reads off a folder name and the scan facts
 // it kept in `extra` are merged back on, so an item rebuilt from its row is
 // indistinguishable from one fresh out of the scanner.
-function toBook(root, item, type = null) {
+function toItem(root, item, type = null) {
   const absolute = path.join(root, item.relPath)
-  const book = {
+  const out = {
     path: absolute,
     relativePath: item.relPath,
     depth: item.depth,
@@ -296,30 +301,30 @@ function toBook(root, item, type = null) {
     approved: item.approved,
   }
   if (item.extra?.multiDisc) {
-    book.multiDisc = true
-    book.discCount = item.extra.discCount ?? null
+    out.multiDisc = true
+    out.discCount = item.extra.discCount ?? null
   }
-  return book
+  return out
 }
 
 // The reverse: what enrichment and the edit drawer hand back, ready for the
 // items repo.
-function toRecord(book, { matchScore = 0, type = null } = {}) {
+function toRecord(item, { matchScore = 0, type = null } = {}) {
   return {
-    relPath: book.relativePath,
+    relPath: item.relativePath,
     // Which field of the metadata is the provider's id is the type's answer.
-    externalId: type ? type.externalIdOf(book.metadata) : (book.metadata?.asin ?? null),
-    metadata: book.metadata ?? null,
+    externalId: type ? type.externalIdOf(item.metadata) : (item.metadata?.asin ?? null),
+    metadata: item.metadata ?? null,
     matchScore,
-    confidence: book.confidence ?? 0,
-    proposedRelPath: book.proposedRelativePath ?? null,
-    diff: book.diff ?? null,
-    structural: !!book.structural,
-    cosmetic: !!book.cosmetic,
-    pending: !!book.pending,
-    edited: !!book.edited,
-    lookupError: book.lookupError ?? null,
-    issues: book.issues ?? [],
+    confidence: item.confidence ?? 0,
+    proposedRelPath: item.proposedRelativePath ?? null,
+    diff: item.diff ?? null,
+    structural: !!item.structural,
+    cosmetic: !!item.cosmetic,
+    pending: !!item.pending,
+    edited: !!item.edited,
+    lookupError: item.lookupError ?? null,
+    issues: item.issues ?? [],
   }
 }
 
@@ -334,8 +339,8 @@ function relativeWithin(root, absolute) {
 module.exports = {
   globalSettings, saveGlobalSettings,
   activeLibrary, setActive, ensureLibrary, updateLibrary, listLibraries, libraryOr,
-  mediaTypeList, libraryCards, addLibrary, removeLibrary,
+  mediaTypeList, describeTypeFor, libraryCards, addLibrary, removeLibrary,
   currentScan, describeScan, clearScans, scanSummary,
-  toBook, toRecord, relativeWithin,
+  toItem, toRecord, relativeWithin,
   DEFAULT_LIBRARY_PATH, DEFAULT_REGION, MEDIA_TYPE, ACTIVE_LIBRARY,
 }

@@ -45,7 +45,7 @@ const item = (relPath, extra = {}) => ({
 // name; without one it returns the generic shape and nothing more.
 const books = (db, scanId, root = ROOT) =>
   itemsRepo.page(db, scanId, { filter: 'all', limit: 1000 }).items
-    .map(i => session.toBook(root, i, audiobooks))
+    .map(i => session.toItem(root, i, audiobooks))
 
 // --- settings ------------------------------------------------------------
 
@@ -248,7 +248,7 @@ test('session: scan facts with no column of their own survive the round trip', (
   db.close()
 })
 
-test('session: a book carries its own approval, so a page needs nothing else', () => {
+test('session: an item carries its own approval, so a page needs nothing else', () => {
   const db = fresh()
   const { scanId } = seeded(db, [item('A/B'), item('A/C')])
   itemsRepo.setApproved(db, scanId, ['A/B'])
@@ -268,7 +268,7 @@ test('session: a path from outside the library root has no relative form', () =>
   assert.equal(session.relativeWithin(ROOT, ROOT), null, 'the root itself is not an item')
 })
 
-test('session: a book round-trips back into a record unchanged', () => {
+test('session: an item round-trips back into a record unchanged', () => {
   const db = fresh()
   const { library, scanId } = seeded(db, [item('Books/Warbreaker [B003EZYDBO]', {
     externalId: 'B003EZYDBO',

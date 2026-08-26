@@ -135,7 +135,7 @@ test('preflight: refuses to nest a book inside an existing book folder', () => {
   const [result] = preflight(approved, session, root)
 
   assert.equal(result.ok, false)
-  assert.match(result.reason, /nest this book inside another book/)
+  assert.match(result.reason, /nest this item inside another item/)
 })
 
 test('preflight: refuses when a folder on the destination path is itself moving', () => {

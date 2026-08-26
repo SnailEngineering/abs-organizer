@@ -276,3 +276,33 @@ test('ipc: a library can be added, scanned, approved and executed end to end', a
   assert.equal(after.state.id, 'clean')
   db.close()
 })
+
+test('ipc: a library hands the renderer its type, not just its name', async () => {
+  // The review screen reads the roles and the words for a diff from here —
+  // it is what stops the cards knowing what an audiobook is.
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: tempDir('type') })
+
+  const type = await invoke('media:type', library.id)
+  assert.deepEqual(type.roles.map(r => r.id), ['author', 'series', 'book'])
+  assert.equal(type.idLabel, 'Audible ID')
+  assert.equal(type.capabilities.renamesFiles, false)
+
+  // Every difference the diff can report has a word for it, in a fixed order.
+  for (const key of type.diffOrder) {
+    assert.equal(typeof type.diffLabels[key], 'string', `${key} has a label`)
+  }
+  assert.deepEqual(type.diffOrder, ['author', 'series', 'number', 'asin', 'padding', 'title'])
+  db.close()
+})
+
+test('ipc: the review tabs are the type\'s, and asking needs a library', async () => {
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: tempDir('tabs') })
+
+  const tabs = await invoke('items:filters', library.id)
+  assert.ok(tabs.some(f => f.id === 'missing_asin'), 'an audiobook filter is offered')
+  assert.ok(tabs.every(f => f.label && f.help), 'each tab can label itself')
+  assert.ok(tabs.every(f => f.where === undefined), 'the SQL never leaves the main process')
+  db.close()
+})

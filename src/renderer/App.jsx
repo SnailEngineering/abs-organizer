@@ -10,7 +10,7 @@ import HistoryView from './components/HistoryView'
 import ConfirmMoves from './components/ConfirmMoves'
 
 // App owns which library is open and which of its scans is being reviewed.
-// It deliberately does not own the books: those are read a page at a time by
+// It deliberately does not own the items: those are read a page at a time by
 // LibraryView, straight from the database.
 //
 // The app opens on the home screen now rather than on one hardcoded path, so
@@ -41,6 +41,7 @@ export default function App() {
   const [remainingIssues, setRemainingIssues] = useState(0)
 
   const active = cards.find(card => card.id === activeId) ?? null
+  const activeType = active?.type ?? null
 
   const refreshCards = useCallback(async () => {
     const next = await window.electron.getLibraryCards()
@@ -238,7 +239,8 @@ export default function App() {
       )}
       {confirming && (
         <ConfirmMoves
-          books={confirming}
+          items={confirming}
+          type={activeType}
           onCancel={() => setConfirming(null)}
           onConfirm={handleExecute}
         />

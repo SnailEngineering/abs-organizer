@@ -1,6 +1,6 @@
 import React from 'react'
 
-// Show where a book is and where it would go, as library-relative paths with
+// Show where an item is and where it would go, as library-relative paths with
 // the segments that actually change picked out.
 //
 // The absolute paths these replace were truncated from the right, so every
@@ -16,24 +16,33 @@ function splitPath(p) {
 // Segments are compared by the role they play, not by position. A proposal
 // that inserts a series folder shifts everything below it, so comparing
 // position to position would report the author as changed merely because the
-// path grew a level. Author is always first, the book folder always last,
-// and anything between them is the series.
-function roles(segments) {
-  if (segments.length === 0) return { author: null, series: null, book: null }
-  if (segments.length === 1) return { author: null, series: null, book: segments[0] }
-  return {
-    author: segments[0],
-    series: segments.length > 2 ? segments.slice(1, -1).join('/') : null,
-    book: segments[segments.length - 1],
-  }
+// path grew a level.
+//
+// What the roles are is the media type's answer — author / series / book for
+// audiobooks, show / season / episode for TV. The last one is always the item
+// itself; the ones before it are its containers, filled outermost first, and a
+// path deeper than the named roles collapses its surplus into the innermost
+// container rather than being dropped.
+function byRole(segments, roles) {
+  const out = Object.fromEntries(roles.map(r => [r.id, null]))
+  if (segments.length === 0) return out
+
+  out[roles[roles.length - 1].id] = segments[segments.length - 1]
+
+  const containers = roles.slice(0, -1)
+  const middle = segments.slice(0, -1)
+  containers.forEach((role, i) => {
+    const last = i === containers.length - 1
+    if (last) out[role.id] = middle.length > i ? middle.slice(i).join('/') : null
+    else out[role.id] = middle[i] ?? null
+  })
+  return out
 }
 
-const ORDER = ['author', 'series', 'book']
-
-function Line({ marker, from, to, side }) {
+function Line({ marker, from, to, side, roles }) {
   const mine = side === 'to' ? to : from
-  const visible = ORDER
-    .map(role => ({ role, value: mine[role], changed: from[role] !== to[role] }))
+  const visible = roles
+    .map(({ id }) => ({ role: id, value: mine[id], changed: from[id] !== to[id] }))
     .filter(r => r.value != null)
 
   return (
@@ -52,14 +61,16 @@ function Line({ marker, from, to, side }) {
   )
 }
 
-export default function PathDiff({ from, to, summary }) {
-  const fromRoles = roles(splitPath(from))
-  const toRoles = to ? roles(splitPath(to)) : fromRoles
+export default function PathDiff({ from, to, summary, roles }) {
+  // A type that has not declared its roles yet still has an item folder.
+  const shape = roles?.length ? roles : [{ id: 'item', label: 'item' }]
+  const fromRoles = byRole(splitPath(from), shape)
+  const toRoles = to ? byRole(splitPath(to), shape) : fromRoles
 
   return (
     <div className="path-diff">
-      <Line marker="now" from={fromRoles} to={toRoles} side="from" />
-      {to && <Line marker="new" from={fromRoles} to={toRoles} side="to" />}
+      <Line marker="now" from={fromRoles} to={toRoles} side="from" roles={shape} />
+      {to && <Line marker="new" from={fromRoles} to={toRoles} side="to" roles={shape} />}
       {summary?.length > 0 && (
         <div className="path-summary">Fixes {summary.join(', ')}</div>
       )}

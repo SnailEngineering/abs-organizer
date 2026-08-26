@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 
-// Override a book's metadata by hand, or by picking a different match from
+// Override a item's metadata by hand, or by picking a different match from
 // Audible. Typing only ever previews — nothing is written until Apply — so
 // Cancel genuinely discards. Sanitisation and path validation stay in the
 // main process; this is just the form.
 
-function initialFields(book) {
-  const m = book.metadata ?? {}
+function initialFields(item) {
+  const m = item.metadata ?? {}
   return {
     author: m.authors?.[0] ?? '',
     title: m.title ?? '',
@@ -27,7 +27,7 @@ function validate(fields) {
     errors.seriesPosition = 'Must be a number, e.g. 1 or 2.5'
   }
   if (fields.seriesPosition && !fields.seriesName.trim()) {
-    errors.seriesName = 'Needed for a numbered book'
+    errors.seriesName = 'Needed for a numbered item'
   }
   if (fields.asin && !ASIN_RE.test(fields.asin.trim())) {
     errors.asin = 'Looks like B003P2WO5E or 1478948000'
@@ -38,16 +38,16 @@ function validate(fields) {
   return errors
 }
 
-export default function EditDrawer({ book, libraryId, scanId, onClose, onApplied }) {
-  const [fields, setFields] = useState(() => initialFields(book))
-  const [baseline] = useState(() => initialFields(book))
+export default function EditDrawer({ item, libraryId, scanId, onClose, onApplied }) {
+  const [fields, setFields] = useState(() => initialFields(item))
+  const [baseline] = useState(() => initialFields(item))
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchResults, setSearchResults] = useState(null)
   const [searchError, setSearchError] = useState(null)
 
-  const [preview, setPreview] = useState(book.proposedPath ?? book.path)
+  const [preview, setPreview] = useState(item.proposedPath ?? item.path)
   const [previewing, setPreviewing] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -73,13 +73,13 @@ export default function EditDrawer({ book, libraryId, scanId, onClose, onApplied
     let cancelled = false
     const t = setTimeout(async () => {
       setPreviewing(true)
-      const result = await window.electron.previewProposal(scanId, book.path, fields)
+      const result = await window.electron.previewProposal(scanId, item.path, fields)
       if (cancelled) return
       setPreviewing(false)
       if (result?.proposedPath) setPreview(result.proposedPath)
     }, 250)
     return () => { cancelled = true; clearTimeout(t) }
-  }, [book.path, fields, hasErrors])
+  }, [item.path, fields, hasErrors])
 
   useEffect(() => {
     function onKey(e) {
@@ -114,7 +114,7 @@ export default function EditDrawer({ book, libraryId, scanId, onClose, onApplied
   async function handleApply() {
     if (hasErrors) return
     setSaving(true)
-    const updated = await window.electron.rebuildProposal(scanId, book.path, fields)
+    const updated = await window.electron.rebuildProposal(scanId, item.path, fields)
     setSaving(false)
     onApplied?.(updated)
     onClose()
@@ -137,7 +137,7 @@ export default function EditDrawer({ book, libraryId, scanId, onClose, onApplied
 
         <div className="drawer-section">
           <div className="drawer-label">Current folder</div>
-          <code className="drawer-path">{book.path}</code>
+          <code className="drawer-path">{item.path}</code>
         </div>
 
         <div className="drawer-section">

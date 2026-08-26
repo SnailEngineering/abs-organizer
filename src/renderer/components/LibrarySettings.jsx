@@ -128,7 +128,7 @@ export default function LibrarySettings({ card, onBack, onSaved, onRemoved, onHi
         <h2>Layout</h2>
         <p className="config-hint">
           {card.type?.label} folders are laid out the one way for now. Choosing between layout
-          presets — and previewing one against a real book — arrives with the template engine.
+          presets — and previewing one against a real item — arrives with the template engine.
         </p>
       </section>
 

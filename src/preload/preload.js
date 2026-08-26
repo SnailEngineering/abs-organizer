@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('electron', {
   // What kinds of library exist at all, and which of them the app can actually
   // organise yet — the home screen's "coming soon" cards read `status` here.
   getMediaTypes: () => ipcRenderer.invoke('media:types'),
+  // One library's type: its path roles, the words for a diff, what its id is called.
+  getMediaType: libraryId => ipcRenderer.invoke('media:type', libraryId),
 
   listLibraries: () => ipcRenderer.invoke('libraries:list'),
   getActiveLibrary: () => ipcRenderer.invoke('libraries:active'),
@@ -46,16 +48,16 @@ contextBridge.exposeInMainWorld('electron', {
   getCounts: scanId => ipcRenderer.invoke('items:counts', scanId),
   getPage: (scanId, options) => ipcRenderer.invoke('items:page', scanId, options),
   getActionCounts: (scanId, options) => ipcRenderer.invoke('items:action-counts', scanId, options),
-  approveItem: (scanId, bookPath, approved) => ipcRenderer.invoke('items:approve', scanId, bookPath, approved),
+  approveItem: (scanId, itemPath, approved) => ipcRenderer.invoke('items:approve', scanId, itemPath, approved),
   approveMatching: (scanId, options) => ipcRenderer.invoke('items:approve-matching', scanId, options),
   getApproved: scanId => ipcRenderer.invoke('items:approved', scanId),
   getDuplicates: scanId => ipcRenderer.invoke('items:duplicates', scanId),
 
   executeProposals: (scanId, approved) => ipcRenderer.invoke('proposals:execute', { scanId, approved }),
-  previewProposal: (scanId, bookPath, overrides) =>
-    ipcRenderer.invoke('proposals:preview', { scanId, bookPath, overrides }),
-  rebuildProposal: (scanId, bookPath, overrides) =>
-    ipcRenderer.invoke('proposals:rebuild', { scanId, bookPath, overrides }),
+  previewProposal: (scanId, itemPath, overrides) =>
+    ipcRenderer.invoke('proposals:preview', { scanId, itemPath, overrides }),
+  rebuildProposal: (scanId, itemPath, overrides) =>
+    ipcRenderer.invoke('proposals:rebuild', { scanId, itemPath, overrides }),
 
   exportPlan: (scanId, options) => ipcRenderer.invoke('plan:export', { scanId, ...options }),
 

@@ -1,4 +1,4 @@
-// Group books that are the same title held in more than one place.
+// Group items that are the same thing held in more than one place.
 //
 // The classifier flags duplicates, but flagging was all that happened: both
 // copies were given the same proposed destination, so approving them sent two
@@ -13,25 +13,25 @@ function normalizeTitle(s) {
   return String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
-// Identity of the *book*, not of the folder. An Audible ID is definitive;
-// otherwise fall back to title and author, which catches the same book filed
+// Identity of the *item*, not of the folder. An Audible ID is definitive;
+// otherwise fall back to title and author, which catches the same item filed
 // twice under different folder names.
-export function duplicateKey(book) {
-  const asin = book.metadata?.asin || book.asin
+export function duplicateKey(item) {
+  const asin = item.metadata?.asin || item.asin
   if (asin) return `asin:${asin}`
-  const title = normalizeTitle(book.metadata?.title)
-  const author = normalizeTitle(book.metadata?.authors?.[0])
+  const title = normalizeTitle(item.metadata?.title)
+  const author = normalizeTitle(item.metadata?.authors?.[0])
   if (!title || !author) return null
   return `ta:${author}:${title}`
 }
 
 // How many path components a copy would have to change to be correct. The
 // copy already closest to where it belongs is the sensible one to keep.
-function distanceFromCorrect(book) {
-  if (!book.diff) return 99
-  if (!book.diff.changed) return 0
+function distanceFromCorrect(item) {
+  if (!item.diff) return 99
+  if (!item.diff.changed) return 0
   return ['author', 'series', 'number', 'asin', 'title']
-    .filter(k => book.diff[k]).length
+    .filter(k => item.diff[k]).length
 }
 
 // Deterministic ordering so the same library always suggests the same copy:
@@ -47,17 +47,17 @@ function rank(a, b) {
   return a.relativePath.localeCompare(b.relativePath)
 }
 
-// Returns a Map of key -> { key, books, suggested } for keys held more than
+// Returns a Map of key -> { key, items, suggested } for keys held more than
 // once. Books still being looked up are excluded: a pending record has no
 // metadata yet and would group everything unresolved together.
-export function findDuplicates(books) {
+export function findDuplicates(items) {
   const byKey = new Map()
-  for (const book of books) {
-    if (book.pending) continue
-    const key = duplicateKey(book)
+  for (const item of items) {
+    if (item.pending) continue
+    const key = duplicateKey(item)
     if (!key) continue
     const list = byKey.get(key) ?? []
-    list.push(book)
+    list.push(item)
     byKey.set(key, list)
   }
 
@@ -65,24 +65,24 @@ export function findDuplicates(books) {
   for (const [key, list] of byKey) {
     if (list.length < 2) continue
     const sorted = [...list].sort(rank)
-    groups.set(key, { key, books: sorted, suggested: sorted[0].path })
+    groups.set(key, { key, items: sorted, suggested: sorted[0].path })
   }
   return groups
 }
 
-// Per-book view of the grouping, for rendering. `chosen` is the user's
+// Per-item view of the grouping, for rendering. `chosen` is the user's
 // override map of key -> path; anything unset falls back to the suggestion.
-export function duplicateInfoFor(book, groups, chosen) {
-  const key = duplicateKey(book)
+export function duplicateInfoFor(item, groups, chosen) {
+  const key = duplicateKey(item)
   if (!key) return null
   const group = groups.get(key)
   if (!group) return null
   const keepPath = chosen?.get(key) ?? group.suggested
   return {
     key,
-    count: group.books.length,
-    isKeeper: book.path === keepPath,
+    count: group.items.length,
+    isKeeper: item.path === keepPath,
     keepPath,
-    others: group.books.filter(b => b.path !== book.path),
+    others: group.items.filter(b => b.path !== item.path),
   }
 }

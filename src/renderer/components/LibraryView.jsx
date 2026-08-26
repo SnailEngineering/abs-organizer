@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
-import BookCard from './BookCard'
+import ItemCard from './ItemCard'
 import EditDrawer from './EditDrawer'
 import useListNavigation from './useListNavigation'
 import FilterBar from './FilterBar'
@@ -10,7 +10,7 @@ import { duplicateInfoFor } from '../../shared/duplicates.mjs'
 // Nothing here holds the library any more. The filters, their counts, the
 // duplicate groups and the selection all live in SQL; this asks for a page at
 // a time and for the counts that label the tabs. Bulk actions are sent as
-// "everything matching this filter" rather than as a list of books, so
+// "everything matching this filter" rather than as a list of items, so
 // approving eight hundred fixes is one statement instead of eight hundred
 // records making a round trip.
 
@@ -22,6 +22,9 @@ export default function LibraryView({
   enrichProgress, onRescan, onBack, onExecute, onStopEnriching,
 }) {
   const [filters, setFilters] = useState([])
+  // The media type's roles and diff wording, so the cards can say what a move
+  // fixes without knowing what an audiobook is.
+  const [type, setType] = useState(null)
   const [counts, setCounts] = useState({})
   const [activeFilter, setActiveFilter] = useState(null)
   const [query, setQuery] = useState('')
@@ -47,7 +50,7 @@ export default function LibraryView({
     const out = new Set()
     for (const group of groups.values()) {
       const keep = keepChoices.get(group.key) ?? group.suggested
-      for (const b of group.books) if (b.path !== keep) out.add(b.path)
+      for (const b of group.items) if (b.path !== keep) out.add(b.path)
     }
     return out
   }, [groups, keepChoices])
@@ -73,17 +76,19 @@ export default function LibraryView({
   }, [scanId])
 
   // Filters and the opening view. Landing on "All" buries the handful of
-  // problems among thousands of correctly-filed books, so open on what needs
+  // problems among thousands of correctly-filed items, so open on what needs
   // attention when there is anything.
   useEffect(() => {
     let cancelled = false
     async function boot() {
-      const [list, c] = await Promise.all([
+      const [list, c, mediaType] = await Promise.all([
         window.electron.getFilters(libraryId),
         window.electron.getCounts(scanId),
+        window.electron.getMediaType(libraryId),
       ])
       if (cancelled) return
       setFilters(list)
+      setType(mediaType)
       setCounts(c)
       setActiveFilter(prev => prev ?? (c.issues > 0 ? 'issues' : 'all'))
       loadDuplicates()
@@ -148,7 +153,7 @@ export default function LibraryView({
   }, [scanId, activeFilter, search, excluded, loadCounts, loadActions, loadPage, loadDuplicates])
 
   const canFix = useCallback(
-    book => book.changed && !!book.proposedPath && !suppressed.has(book.path),
+    item => item.changed && !!item.proposedPath && !suppressed.has(item.path),
     [suppressed]
   )
 
@@ -171,14 +176,14 @@ export default function LibraryView({
     ])
   }
 
-  async function toggle(book) {
-    const next = !book.approved
+  async function toggle(item) {
+    const next = !item.approved
     // Optimistic: the card responds now, the count catches up.
     setWindow(w => ({
       ...w,
-      items: w.items.map(b => (b.path === book.path ? { ...b, approved: next } : b)),
+      items: w.items.map(b => (b.path === item.path ? { ...b, approved: next } : b)),
     }))
-    await window.electron.approveItem(scanId, book.path, next)
+    await window.electron.approveItem(scanId, item.path, next)
     loadActions(activeFilter, search, excluded)
   }
 
@@ -187,15 +192,15 @@ export default function LibraryView({
     await refresh()
   }
 
-  async function chooseKeeper(key, bookPath) {
-    setKeepChoices(prev => new Map(prev).set(key, bookPath))
+  async function chooseKeeper(key, itemPath) {
+    setKeepChoices(prev => new Map(prev).set(key, itemPath))
     // Standing a copy down must also unselect it, or a stale approval sails
     // through into the batch.
     const group = groups.get(key)
     if (!group) return
     await Promise.all(
-      group.books
-        .filter(b => b.path !== bookPath)
+      group.items
+        .filter(b => b.path !== itemPath)
         .map(b => window.electron.approveItem(scanId, b.path, false))
     )
     await refresh()
@@ -241,13 +246,13 @@ export default function LibraryView({
     onLoadMore: loadMore,
     onJumpToStart: jumpToStart,
     onJumpToEnd: jumpToEnd,
-    onApprove: book => { if (canFix(book)) toggle(book) },
-    onEdit: book => { if (!book.pending) setEditingPath(book.path) },
+    onApprove: item => { if (canFix(item)) toggle(item) },
+    onEdit: item => { if (!item.pending) setEditingPath(item.path) },
     onSearchFocus: () => searchRef.current?.focus(),
     resetKey: `${activeFilter}|${search}|${scanId}`,
   })
 
-  const editingBook = window_.items.find(b => b.path === editingPath) ?? null
+  const editingItem = window_.items.find(b => b.path === editingPath) ?? null
   const issueCount = counts.issues ?? 0
   const visible = filters.filter(f => (counts[f.id] ?? 0) > 0 || f.id === activeFilter || f.id === 'all')
 
@@ -257,7 +262,7 @@ export default function LibraryView({
         <div className="library-title-row">
           <button className="back-btn" onClick={onBack} title="Back to library config" aria-label="Back">←</button>
           <div>
-            <div className="library-stats">{(total ?? 0).toLocaleString()} books</div>
+            <div className="library-stats">{(total ?? 0).toLocaleString()} {(type?.unit ?? 'items').toLowerCase()}</div>
             <div className="library-sub-stats">
               {issueCount > 0 ? `${issueCount} need attention · ` : 'Nothing needs attention · '}
               {actions.approved} selected
@@ -273,7 +278,7 @@ export default function LibraryView({
             onChange={e => setQuery(e.target.value)}
             placeholder="Search title, author, path…  (/)"
             spellCheck={false}
-            aria-label="Search books"
+            aria-label="Search library"
           />
           <button onClick={onRescan} disabled={scanning}>{scanning ? 'Scanning…' : 'Re-scan'}</button>
           <button onClick={() => bulk('safe')} disabled={actions.unselectedSafe === 0}>
@@ -288,7 +293,7 @@ export default function LibraryView({
         </div>
       </div>
 
-      {/* Driven by scanInfo.enriching as well as the per-book stream: the
+      {/* Driven by scanInfo.enriching as well as the per-item stream: the
           first lookup takes a second to land, and a library full of pending
           cards with no explanation above them is worse than a bar at zero. */}
       {(enrichProgress || scanInfo?.enriching) && (
@@ -307,7 +312,7 @@ export default function LibraryView({
       {!enrichProgress && !scanInfo?.enriching && scanInfo?.cancelled && (
         <div className="notice notice-warning">
           Metadata lookup stopped early — <strong>{scanInfo.analysed}</strong> of{' '}
-          <strong>{scanInfo.discovered}</strong> books were looked up. The rest have not been
+          <strong>{scanInfo.discovered}</strong> {(type?.unit ?? 'items').toLowerCase()} were looked up. The rest have not been
           checked yet.
           <button className="link-btn" onClick={onRescan} disabled={scanning}>Finish the lookups</button>
         </div>
@@ -329,27 +334,28 @@ export default function LibraryView({
         onChange={setActiveFilter}
       />
 
-      <div className="book-list" ref={containerRef}>
+      <div className="item-list" ref={containerRef}>
         {window_.total === 0 && (
           <p className="list-empty">
             {search
               ? <>Nothing matches “{search}”. <button className="link-btn" onClick={() => setQuery('')}>Clear search</button></>
-              : <>Nothing in this filter. <button className="link-btn" onClick={() => setActiveFilter('all')}>Show all books</button></>}
+              : <>Nothing in this filter. <button className="link-btn" onClick={() => setActiveFilter('all')}>Show all</button></>}
           </p>
         )}
-        {window_.items.map((book, i) => (
-          <BookCard
-            key={book.path}
-            book={book}
+        {window_.items.map((item, i) => (
+          <ItemCard
+            key={item.path}
+            item={item}
+            type={type}
             index={i}
             focused={cursor === i}
-            approved={!!book.approved}
-            fixable={canFix(book)}
-            duplicate={duplicateInfoFor(book, groups, keepChoices)}
+            approved={!!item.approved}
+            fixable={canFix(item)}
+            duplicate={duplicateInfoFor(item, groups, keepChoices)}
             onChooseKeeper={chooseKeeper}
-            onToggle={() => toggle(book)}
+            onToggle={() => toggle(item)}
             onFocus={() => setCursor(i)}
-            onEdit={() => setEditingPath(book.path)}
+            onEdit={() => setEditingPath(item.path)}
           />
         ))}
         {hasMore && (
@@ -366,9 +372,9 @@ export default function LibraryView({
         {' '}<kbd>/</kbd> search · <kbd>g</kbd>/<kbd>G</kbd> top/bottom
       </div>
 
-      {editingBook && (
+      {editingItem && (
         <EditDrawer
-          book={editingBook}
+          item={editingItem}
           libraryId={libraryId}
           scanId={scanId}
           onClose={() => setEditingPath(null)}

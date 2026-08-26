@@ -65,6 +65,12 @@ function registerHandlers(win, db) {
 
   ipcMain.handle('media:types', () => session.mediaTypeList())
 
+  // One library's type, as the renderer sees it: its roles, the words for a
+  // diff, what its id is called. The review screen reads this instead of
+  // knowing what an audiobook is.
+  ipcMain.handle('media:type', (_, libraryId) =>
+    session.describeTypeFor(db, libraryId))
+
   ipcMain.handle('libraries:list', () => session.listLibraries(db))
   ipcMain.handle('libraries:active', () => session.activeLibrary(db))
 
@@ -439,7 +445,7 @@ function registerHandlers(win, db) {
     const library = scanLibrary(scanId)
     const type = mediaTypes.get(library.mediaType)
     const { items, total, offset } = itemsRepo.page(db, scanId, { ...options, filters: type?.filters })
-    return { items: items.map(item => session.toBook(library.rootPath, item, type)), total, offset }
+    return { items: items.map(item => session.toItem(library.rootPath, item, type)), total, offset }
   })
 
   ipcMain.handle('items:action-counts', (_, scanId, options) => {
@@ -455,8 +461,8 @@ function registerHandlers(win, db) {
     }
   })
 
-  ipcMain.handle('items:approve', (_, scanId, bookPath, approved) => {
-    const relPath = session.relativeWithin(scanLibrary(scanId).rootPath, bookPath)
+  ipcMain.handle('items:approve', (_, scanId, itemPath, approved) => {
+    const relPath = session.relativeWithin(scanLibrary(scanId).rootPath, itemPath)
     if (!relPath) return false
     itemsRepo.setApprovedOne(db, scanId, relPath, approved)
     return true
@@ -474,10 +480,10 @@ function registerHandlers(win, db) {
   ipcMain.handle('items:approved', (_, scanId) => {
     const library = scanLibrary(scanId)
     const type = mediaTypes.get(library.mediaType)
-    return itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(library.rootPath, item, type))
+    return itemsRepo.listApprovedItems(db, scanId).map(item => session.toItem(library.rootPath, item, type))
   })
 
-  // Duplicate grouping is scan-wide by nature — the second copy of a book is
+  // Duplicate grouping is scan-wide by nature — the second copy of an item is
   // rarely on the same page as the first — so it runs here over the whole scan
   // and returns only the groups.
   ipcMain.handle('items:duplicates', (_, scanId) => {
@@ -486,6 +492,7 @@ function registerHandlers(win, db) {
       path: path.join(root, item.relPath),
       relativePath: item.relPath,
       folderName: item.name,
+      externalId: item.externalId,
       asin: item.externalId,
       metadata: item.metadata,
       diff: item.diff,
@@ -494,7 +501,7 @@ function registerHandlers(win, db) {
     return [...findDuplicates(candidates).values()].map(group => ({
       key: group.key,
       suggested: group.suggested,
-      books: group.books.map(b => ({ path: b.path, relativePath: b.relativePath })),
+      items: group.items.map(b => ({ path: b.path, relativePath: b.relativePath })),
     }))
   })
 
@@ -534,7 +541,7 @@ function registerHandlers(win, db) {
     const row = itemsRepo.getByRelPath(db, scanId, relPath)
     if (!row) return null
 
-    const item = session.toBook(root, row, type)
+    const item = session.toItem(root, row, type)
     const merged = type.mergeOverrides(item, overrides)
     const { proposal, proposedRelativePath, diff } = type.rebuild(item, merged, root)
     return { root, type, item, merged, rebuilt: proposal, diff, proposedRelativePath }
@@ -544,8 +551,8 @@ function registerHandlers(win, db) {
   // the write-through handler on every debounce tick, so simply opening it and
   // typing mutated the saved proposal, and Cancel left those edits behind while
   // the list still showed the old one.
-  ipcMain.handle('proposals:preview', (_, { scanId, bookPath, overrides }) => {
-    const result = computeOverride(scanId, bookPath, overrides)
+  ipcMain.handle('proposals:preview', (_, { scanId, itemPath, overrides }) => {
+    const result = computeOverride(scanId, itemPath, overrides)
     if (!result) return null
     return {
       proposedPath: result.rebuilt.proposedPath,
@@ -555,8 +562,8 @@ function registerHandlers(win, db) {
     }
   })
 
-  ipcMain.handle('proposals:rebuild', (_, { scanId, bookPath, overrides }) => {
-    const result = computeOverride(scanId, bookPath, overrides)
+  ipcMain.handle('proposals:rebuild', (_, { scanId, itemPath, overrides }) => {
+    const result = computeOverride(scanId, itemPath, overrides)
     if (!result) return null
     const { root, type, item, merged, rebuilt, diff, proposedRelativePath } = result
 
@@ -573,7 +580,7 @@ function registerHandlers(win, db) {
       structural: diff.structural,
       cosmetic: false,
     })
-    return updated ? session.toBook(root, updated, type) : null
+    return updated ? session.toItem(root, updated, type) : null
   })
 
   // --- executing ----------------------------------------------------------
@@ -591,7 +598,7 @@ function registerHandlers(win, db) {
     // executed. Preflight rejects any whose proposal has moved on since the
     // user confirmed it.
     const trusted = {
-      items: itemsRepo.listApprovedItems(db, scanId).map(item => session.toBook(libraryPath, item, type)),
+      items: itemsRepo.listApprovedItems(db, scanId).map(item => session.toItem(libraryPath, item, type)),
     }
 
     const checks = preflight(approved, trusted, libraryPath, {

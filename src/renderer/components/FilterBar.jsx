@@ -32,7 +32,7 @@ export default function FilterBar({ filters, counts, active, onChange }) {
 
   return (
     <>
-      <div className="filter-bar" role="tablist" aria-label="Filter books">
+      <div className="filter-bar" role="tablist" aria-label="Filter items">
         {filters.map(f => {
           const count = counts[f.id] ?? 0
           const isActive = active === f.id

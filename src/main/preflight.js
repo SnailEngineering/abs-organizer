@@ -92,7 +92,7 @@ function preflight(approved, trusted, libraryPath, { looksLikeItemFolder } = {})
           return { ok: false, reason: 'a file blocks the destination path' }
         }
         if (isItemFolder(ancestor)) {
-          return { ok: false, reason: 'destination would nest this book inside another book' }
+          return { ok: false, reason: 'destination would nest this item inside another item' }
         }
       }
     }

@@ -53,7 +53,7 @@ test('findDuplicates: two copies of one ASIN group together', () => {
     book({ relativePath: 'A/One [B001]', metadata: meta('B001', 'One', 'A') }),
   ])
   assert.equal(groups.size, 1)
-  assert.equal([...groups.values()][0].books.length, 2)
+  assert.equal([...groups.values()][0].items.length, 2)
 })
 
 test('findDuplicates: suggests the copy closest to where it belongs', () => {

@@ -11,7 +11,11 @@ import PathDiff from './PathDiff'
 const PREVIEW_LIMIT = 40
 const LOW_CONFIDENCE = 0.8
 
-export default function ConfirmMoves({ books, onCancel, onConfirm }) {
+// "Books" → "book". The type names its unit in the plural, which is what the
+// home card wants; this dialog talks about one at a time.
+const one = type => (type?.unit ?? 'Item').replace(/s$/i, '').toLowerCase()
+
+export default function ConfirmMoves({ items, type, onCancel, onConfirm }) {
   const ref = useRef(null)
 
   useEffect(() => {
@@ -21,9 +25,10 @@ export default function ConfirmMoves({ books, onCancel, onConfirm }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onCancel])
 
-  const uncertain = books.filter(b => (b.confidence ?? 0) < LOW_CONFIDENCE)
-  const noAsin = books.filter(b => !b.metadata?.asin)
-  const preview = books.slice(0, PREVIEW_LIMIT)
+  const uncertain = items.filter(b => (b.confidence ?? 0) < LOW_CONFIDENCE)
+  // Identified without the provider's own id — a title search alone.
+  const noId = items.filter(b => !b.metadata?.[type?.idField ?? 'id'])
+  const preview = items.slice(0, PREVIEW_LIMIT)
 
   return (
     <div className="drawer-backdrop" onClick={onCancel}>
@@ -36,17 +41,19 @@ export default function ConfirmMoves({ books, onCancel, onConfirm }) {
         onClick={e => e.stopPropagation()}
       >
         <div className="drawer-header">
-          <h3>Move {books.length} folder{books.length !== 1 ? 's' : ''}?</h3>
+          <h3>Move {items.length} folder{items.length !== 1 ? 's' : ''}?</h3>
           <button onClick={onCancel}>Close</button>
         </div>
 
         <p className="confirm-lead">
-          This renames and relocates folders in your library. Files inside each book
-          folder are never touched. Every move is journaled to <code>moves.log</code> and
-          can be reverted from Move history.
+          This renames and relocates folders in your library.{' '}
+          {type?.capabilities?.renamesFiles === false &&
+            <>Files inside each {one(type)} folder are never touched.{' '}</>}
+          Every move is journaled to <code>moves.log</code> and can be reverted from
+          Move history.
         </p>
 
-        {(uncertain.length > 0 || noAsin.length > 0) && (
+        {(uncertain.length > 0 || noId.length > 0) && (
           <div className="confirm-warnings">
             {uncertain.length > 0 && (
               <div>
@@ -54,10 +61,11 @@ export default function ConfirmMoves({ books, onCancel, onConfirm }) {
                 {' '}{Math.round(LOW_CONFIDENCE * 100)}% confidence.
               </div>
             )}
-            {noAsin.length > 0 && (
+            {noId.length > 0 && (
               <div>
-                <strong>{noAsin.length}</strong> {noAsin.length === 1 ? 'book has' : 'books have'} no
-                Audible ID, so {noAsin.length === 1 ? 'it was' : 'they were'} identified by title search alone.
+                <strong>{noId.length}</strong> {noId.length === 1 ? `${one(type)} has` : 'items have'} no
+                {' '}{type?.idLabel ?? 'provider ID'}, so {noId.length === 1 ? 'it was' : 'they were'} identified
+                by title search alone.
               </div>
             )}
           </div>
@@ -66,18 +74,18 @@ export default function ConfirmMoves({ books, onCancel, onConfirm }) {
         <div className="confirm-list">
           {preview.map(b => (
             <div key={b.path} className="confirm-row">
-              <PathDiff from={b.relativePath} to={b.proposedRelativePath} />
+              <PathDiff from={b.relativePath} to={b.proposedRelativePath} roles={type?.roles} />
             </div>
           ))}
-          {books.length > preview.length && (
-            <p className="confirm-more">…and {books.length - preview.length} more.</p>
+          {items.length > preview.length && (
+            <p className="confirm-more">…and {items.length - preview.length} more.</p>
           )}
         </div>
 
         <div className="drawer-actions">
           <button onClick={onCancel}>Cancel</button>
           <button className="primary" onClick={onConfirm}>
-            Move {books.length} folder{books.length !== 1 ? 's' : ''}
+            Move {items.length} folder{items.length !== 1 ? 's' : ''}
           </button>
         </div>
       </div>

@@ -78,7 +78,7 @@ const names = {
     number: 'series number',
     asin: 'Audible ID',
     padding: 'number style',
-    title: 'title spelling',
+    title: 'title',
   },
 }
 
