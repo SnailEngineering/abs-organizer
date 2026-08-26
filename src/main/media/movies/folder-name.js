@@ -187,15 +187,22 @@ const names = {
   // more often than anyone expects — there are three called "The Mummy" — so a
   // folder without one is genuinely ambiguous, while a differently-worded
   // title is a matter of taste.
-  structural: ['year'],
+  //
+  // `name` is the core's: the folder is called something else and no parsed
+  // part says why, which for a film means release noise —
+  // "Inception.2010.1080p.BluRay.x264-SPARKS". That is not taste, it is the
+  // whole reason the library needs tidying, so it counts as structural here
+  // where an audiobook's title rewording does not.
+  structural: ['year', 'name'],
   order: ['year', 'edition', 'id', 'title'],
   labels: {
     year: 'year',
     edition: 'edition',
     id: 'provider ID',
     title: 'title',
-    // The core's own component, said the way a movie library would say it.
+    // The core's own two, said the way a movie library would say them.
     location: 'the shelf it sits on',
+    name: 'release noise in the name',
   },
 }
 

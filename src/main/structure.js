@@ -49,10 +49,14 @@ function describeLocation(relativePath, { roles, names }) {
   return { ...out, ...names.parse(folderName) }
 }
 
-// The word for "somewhere else entirely", when no role of the type's own
-// accounts for it. A type can say it better — a movie sits on a shelf, not in
-// a location — through `names.labels.location`.
+// Two components the core owns, for the differences a type's own vocabulary
+// leaves unsaid. A type can word either better through `names.labels`.
+//
+//   location — it is somewhere else, and no path role accounts for it
+//   name     — the folder is called something else, and no parsed part of the
+//              name accounts for it
 const LOCATION = 'location'
+const NAME = 'name'
 
 // Returns which components differ, plus two summary flags:
 //   structural — the item is in the wrong place, or its number/id is wrong
@@ -66,7 +70,17 @@ function diffLocation(currentRelative, proposedRelative, type) {
   const containers = roles.slice(0, -1)
   const parts = {}
   for (const role of containers) parts[role.id] = a[role.id] !== b[role.id]
-  Object.assign(parts, names.compare(a, b))
+
+  const named = names.compare(a, b)
+  Object.assign(parts, named)
+
+  // A rename none of the parsed parts explain. A parser reads past what it is
+  // meant to discard, so "Inception.2010.1080p.BluRay.x264-SPARKS" and
+  // "Inception (2010)" come apart into exactly the same title and year — and
+  // without this the folder whose name is the entire problem would be reported
+  // as needing no change. Suppressed when a part already accounts for it, so a
+  // film whose title merely differs is still reported once, as a title.
+  parts[NAME] = a.folderName !== b.folderName && !Object.values(named).some(Boolean)
 
   // A move the type's own roles do not explain. A media type with one role —
   // a movie, which belongs directly under the library root — has no container
@@ -78,6 +92,9 @@ function diffLocation(currentRelative, proposedRelative, type) {
 
   // Being somewhere other than where you belong is always structural; which
   // parts of the *name* are is the type's call.
+  // Whether being renamed outright is structural is the type's call, like the
+  // rest of the name: release noise in a movie folder is the whole reason the
+  // library needs tidying, while a book's differently-worded title is taste.
   const structural =
     containers.some(role => parts[role.id]) || parts[LOCATION] ||
     names.structural.some(key => parts[key])
@@ -102,6 +119,7 @@ function describeDiff(diff, { roles, names }) {
     if (diff[role.id]) out.push(role.label)
   }
   if (diff[LOCATION]) out.push(names.labels?.[LOCATION] ?? LOCATION)
+  if (diff[NAME]) out.push(names.labels?.[NAME] ?? 'folder name')
   for (const key of names.order) {
     if (diff[key]) out.push(names.labels[key])
   }
@@ -116,13 +134,16 @@ function diffVocabulary({ roles, names }) {
   if (!names) return { order: [], labels: {} }
   const containers = roles.slice(0, -1)
   return {
-    order: [...containers.map(r => r.id), LOCATION, ...names.order],
+    // Widest first: it is somewhere else, then it is called something else
+    // entirely, then the particular parts of the name.
+    order: [...containers.map(r => r.id), LOCATION, NAME, ...names.order],
     labels: {
       ...Object.fromEntries(containers.map(r => [r.id, r.label])),
       [LOCATION]: names.labels?.[LOCATION] ?? LOCATION,
+      [NAME]: names.labels?.[NAME] ?? 'folder name',
       ...names.labels,
     },
   }
 }
 
-module.exports = { describeLocation, diffLocation, describeDiff, diffVocabulary, sameNumber, LOCATION }
+module.exports = { describeLocation, diffLocation, describeDiff, diffVocabulary, sameNumber, LOCATION, NAME }

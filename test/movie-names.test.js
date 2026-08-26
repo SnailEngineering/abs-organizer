@@ -167,7 +167,13 @@ test('movie names: every difference the comparer reports has a word for it', () 
     assert.ok(names.order.includes(key), `${key} is listed in the order`)
     assert.equal(typeof names.labels[key], 'string', `${key} has a label`)
   }
-  for (const key of names.structural) {
-    assert.ok(names.order.includes(key), `${key} is comparable and labelled`)
-  }
+})
+
+test('movie names: release noise counts as structural, unlike a reworded title', () => {
+  // "Inception.2010.1080p.BluRay.x264-SPARKS" parses to exactly the same title
+  // and year as "Inception (2010)", so the only thing separating them is the
+  // core's `name` component — and for a film that is not a matter of taste.
+  assert.ok(names.structural.includes('name'))
+  assert.ok(!names.structural.includes('title'))
+  assert.equal(names.labels.name, 'release noise in the name')
 })

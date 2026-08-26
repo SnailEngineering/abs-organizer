@@ -2,6 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const mediaTypes = require('../src/main/media')
 const { validate } = require('../src/main/templates')
+const { diffVocabulary } = require('../src/main/structure')
 
 // The registry every part of the app reaches a media type through. What is
 // pinned here is the interface: the description every type must have, the
@@ -87,8 +88,13 @@ test('media types: a ready type implements the whole interface', () => {
     for (const key of type.names.order) {
       assert.equal(typeof type.names.labels[key], 'string', `${type.id}.names.labels.${key}`)
     }
+    // A type may also call one of the core's own components structural —
+    // `name` for a movie, where release noise is the whole problem — and those
+    // are labelled by the core rather than listed in the type's own order.
+    const { order, labels } = diffVocabulary(type)
     for (const key of type.names.structural) {
-      assert.ok(type.names.order.includes(key), `${type.id}: ${key} is comparable and labelled`)
+      assert.ok(order.includes(key), `${type.id}: ${key} is comparable`)
+      assert.equal(typeof labels[key], 'string', `${type.id}: ${key} is labelled`)
     }
   }
 })

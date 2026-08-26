@@ -184,8 +184,34 @@ test('describeDiff: a location change has a word for it', () => {
   assert.deepEqual(describeFor(d, audiobooks), ['location'])
 })
 
-test('diffVocabulary: location sits with the containers, ahead of the name', () => {
+test('diffVocabulary: the core\'s own components sit ahead of the name\'s parts', () => {
   const { order, labels } = diffVocabulary(audiobooks)
-  assert.deepEqual(order, ['author', 'series', 'location', 'number', 'asin', 'padding', 'title'])
+  assert.deepEqual(order, ['author', 'series', 'location', 'name', 'number', 'asin', 'padding', 'title'])
   for (const key of order) assert.equal(typeof labels[key], 'string', `${key} has a label`)
+})
+
+// --- a rename no parsed part explains ------------------------------------
+
+test('diffLocation: a title change is reported once, as a title', () => {
+  // `name` exists for renames the type's own parser cannot describe; when it
+  // can, it should be the one describing them.
+  const d = diffLocation(
+    rel('Brandon Sanderson', '01 - The Way of Kings'),
+    rel('Brandon Sanderson', '01 - Words of Radiance')
+  )
+  assert.equal(d.title, true)
+  assert.equal(d.name, false, 'the title already said it')
+})
+
+test('diffLocation: a folder that differs only in spacing is still a rename', () => {
+  // The parser trims, so both sides come apart into the same number and title
+  // and nothing else would notice the double space.
+  const d = diffLocation(
+    rel('Brandon Sanderson', '01 -  The Way of Kings'),
+    rel('Brandon Sanderson', '01 - The Way of Kings')
+  )
+  assert.equal(d.name, true)
+  assert.equal(d.changed, true)
+  assert.equal(d.cosmetic, true, 'for a book, being renamed is not structural')
+  assert.deepEqual(describeFor(d, audiobooks), ['folder name'])
 })

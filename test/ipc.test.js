@@ -274,6 +274,151 @@ test('ipc: a library can be added, scanned, approved and executed end to end', a
   db.close()
 })
 
+// --- a second media type, all the way through -----------------------------
+
+// Every lookup is seeded into the cache, so the scan resolves without a
+// request and the executor moves real folders in a temp fixture.
+function seedTmdb(db) {
+  const cache = require('../src/main/db/repo/cache').forProvider(db, 'tmdb')
+  const film = (tmdbId, imdbId, title, year) => ({
+    tmdbId, imdbId, title, originalTitle: title, year,
+    releaseDate: `${year}-01-01`, directors: ['Someone'], coverUrl: null, source: 'tmdb',
+  })
+  cache.setBySearch('Inception', '2010', { metadata: film('27205', 'tt1375666', 'Inception', '2010'), matchScore: 1 })
+  cache.setBySearch('The Matrix', '1999', { metadata: film('603', 'tt0133093', 'The Matrix', '1999'), matchScore: 1 })
+  return cache
+}
+
+async function movieLibrary(invoke, db, { tree, layout } = {}) {
+  seedTmdb(db)
+  const root = tempDir('films')
+  for (const rel of tree) {
+    const full = path.join(root, rel)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, 'video')
+  }
+
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'movies', rootPath: root, name: 'Films', options: { tmdbApiKey: 'seeded' },
+  })
+  if (layout) await invoke('libraries:update', library.id, { layout })
+
+  const { scanId } = await invoke('library:scan', library.id)
+  let items = []
+  for (let i = 0; i < 400; i++) {
+    items = (await invoke('items:page', scanId, { filter: 'all' })).items
+    if (items.length > 0 && items.every(m => !m.pending)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  return { library, scanId, root, items, byTitle: t => items.find(m => m.metadata?.title === t) }
+}
+
+test('ipc: a movie library can be added, scanned, approved and executed end to end', async () => {
+  // Phase 6's "done when": a second media type through the same scanner, diff,
+  // preflight, executor and journal, none of which were changed for it.
+  const { db, invoke } = harness()
+  const { scanId, root, items, byTitle } = await movieLibrary(invoke, db, {
+    tree: [
+      'Inception.2010.1080p.BluRay.x264-SPARKS/inception.mkv',
+      path.join('Action', 'The Matrix (1999)', 'matrix.mkv'),
+    ],
+  })
+
+  assert.equal(items.length, 2)
+  assert.equal(byTitle('Inception').proposedRelativePath, 'Inception (2010)',
+    'a scene release is proposed as Title (Year)')
+  assert.equal(byTitle('The Matrix').proposedRelativePath, 'The Matrix (1999)',
+    'and a film on a genre shelf comes back to the root')
+
+  const approved = await invoke('items:approved', scanId)
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  const { results } = await invoke('proposals:execute', {
+    scanId, approved: await invoke('items:approved', scanId),
+  })
+
+  assert.deepEqual(results.map(r => r.status).sort(), ['moved', 'moved'])
+  assert.ok(fs.existsSync(path.join(root, 'Inception (2010)', 'inception.mkv')))
+  assert.ok(fs.existsSync(path.join(root, 'The Matrix (1999)', 'matrix.mkv')))
+  assert.ok(fs.existsSync(path.join(root, 'moves.log')), 'the journal is written next to the library')
+  assert.equal(approved.length, 0, 'nothing was approved before the bulk action')
+  db.close()
+})
+
+test('ipc: a film on a shelf is reported as being on one', async () => {
+  const { db, invoke } = harness()
+  const { byTitle } = await movieLibrary(invoke, db, {
+    tree: [path.join('Action', 'The Matrix (1999)', 'matrix.mkv')],
+  })
+
+  const film = byTitle('The Matrix')
+  assert.ok(film.issues.some(i => i.code === 'shelved'), 'the issue says where it is')
+  assert.equal(film.diff.location, true, 'and the diff says the move fixes it')
+  assert.equal(film.structural, true, 'being in the wrong place is never cosmetic')
+  db.close()
+})
+
+test('ipc: a movie library uses its own layout presets', async () => {
+  const { db, invoke } = harness()
+  const { byTitle } = await movieLibrary(invoke, db, {
+    tree: ['Inception.2010.1080p.BluRay.x264-SPARKS/inception.mkv'],
+    layout: 'plex-imdb',
+  })
+  assert.equal(byTitle('Inception').proposedRelativePath, 'Inception (2010) {imdb-tt1375666}')
+  db.close()
+})
+
+test('ipc: films loose in a flat library are reported rather than dropped', async () => {
+  // Moving a file is Phase 7's. Until then a flat library has to look like
+  // work to do rather than an empty one.
+  const { db, invoke } = harness()
+  const { library, scanId } = await movieLibrary(invoke, db, {
+    tree: ['Casablanca (1942).mkv', 'Inception.2010.1080p/inception.mkv'],
+  })
+
+  const { skipped } = await invoke('scan:current', library.id)
+  assert.ok(
+    skipped.some(s => s.relativePath === 'Casablanca (1942).mkv' && /loose video file/.test(s.reason)),
+    'the loose film is named, with a reason'
+  )
+  assert.equal((await invoke('items:page', scanId, { filter: 'all' })).total, 1, 'and it is not an item')
+  db.close()
+})
+
+test('ipc: a movie library hands the renderer a movie vocabulary', async () => {
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'movies', rootPath: tempDir('vocab'), options: { tmdbApiKey: 'k' },
+  })
+
+  const type = await invoke('media:type', library.id)
+  assert.deepEqual(type.roles.map(r => r.id), ['movie'])
+  assert.equal(type.idLabel, 'TMDB ID')
+  assert.equal(type.card.byline, 'directors.0')
+  assert.deepEqual(type.editFields.map(f => f.id), ['title', 'year', 'edition', 'imdbId', 'tmdbId'])
+  assert.equal(type.searchWith, 'year')
+  for (const key of type.diffOrder) {
+    assert.equal(typeof type.diffLabels[key], 'string', `${key} has a label`)
+  }
+  assert.equal(type.diffLabels.location, 'the shelf it sits on', 'said the way a film library would')
+
+  const tabs = await invoke('items:filters', library.id)
+  assert.ok(tabs.some(f => f.id === 'missing_year'), 'a movie filter is offered')
+  assert.ok(tabs.every(f => f.where === undefined), 'the SQL never leaves the main process')
+  db.close()
+})
+
+test('ipc: a movie library with no key is not configured, and is not scanned', async () => {
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'movies', rootPath: tempDir('nokey'),
+  })
+
+  const card = (await invoke('libraries:cards')).find(c => c.id === library.id)
+  assert.equal(card.state.id, 'not_configured')
+  assert.deepEqual(card.missingCredentials, ['tmdbApiKey'])
+  db.close()
+})
+
 // --- layout ---------------------------------------------------------------
 
 // A scanned library with one series book and one standalone, resolved from the
@@ -420,7 +565,7 @@ test('ipc: a library hands the renderer its type, not just its name', async () =
     assert.equal(typeof type.diffLabels[key], 'string', `${key} has a label`)
   }
   // `location` is the core's own: a move no role of the type's accounts for.
-  assert.deepEqual(type.diffOrder, ['author', 'series', 'location', 'number', 'asin', 'padding', 'title'])
+  assert.deepEqual(type.diffOrder, ['author', 'series', 'location', 'name', 'number', 'asin', 'padding', 'title'])
   db.close()
 })
 
