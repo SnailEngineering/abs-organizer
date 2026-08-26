@@ -79,7 +79,7 @@ export default function LibraryView({
     let cancelled = false
     async function boot() {
       const [list, c] = await Promise.all([
-        window.electron.getFilters(),
+        window.electron.getFilters(libraryId),
         window.electron.getCounts(scanId),
       ])
       if (cancelled) return
@@ -90,7 +90,7 @@ export default function LibraryView({
     }
     boot()
     return () => { cancelled = true }
-  }, [scanId, loadDuplicates])
+  }, [scanId, libraryId, loadDuplicates])
 
   // Typing shouldn't fire a query per keystroke.
   useEffect(() => {

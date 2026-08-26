@@ -5,6 +5,7 @@ const detect = require('./detect')
 const { names, parseBookFolder } = require('./folder-name')
 const { extractAsin } = require('./asin')
 const { computeIssues } = require('./issues')
+const { FILTERS } = require('./filters')
 const { diffLocation } = require('../../structure')
 const { compact } = require('../../match')
 
@@ -75,6 +76,11 @@ const audiobooks = {
     // Phase 7's hard guard, enforced in preflight and the executor.
     renamesFiles: false,
   },
+
+  // The review screen's tabs, as SQL fragments over the `item` table. One
+  // fragment answers both a tab's count and its list, so the two cannot
+  // disagree.
+  filters: FILTERS,
 
   // Phase 5 turns these into a template engine. Declared now so the shape is
   // in place and the settings screen can say what a library is using.

@@ -8,7 +8,18 @@ const { open } = require('../src/main/db')
 const settings = require('../src/main/db/repo/settings')
 const libraries = require('../src/main/db/repo/libraries')
 const scans = require('../src/main/db/repo/scans')
-const items = require('../src/main/db/repo/items')
+const repo = require('../src/main/db/repo/items')
+const { FILTERS } = require('../src/main/media/audiobooks/filters')
+
+// The repo takes the media type's filters rather than importing a list of its
+// own; these fixtures are audiobooks.
+const items = {
+  ...repo,
+  counts: (db, scanId) => repo.counts(db, scanId, FILTERS),
+  page: (db, scanId, options = {}) => repo.page(db, scanId, { ...options, filters: FILTERS }),
+  actionCounts: (db, scanId, options = {}) => repo.actionCounts(db, scanId, { ...options, filters: FILTERS }),
+  approveMatching: (db, scanId, options = {}) => repo.approveMatching(db, scanId, { ...options, filters: FILTERS }),
+}
 const moves = require('../src/main/db/repo/moves')
 
 function fresh() {

@@ -42,7 +42,7 @@ contextBridge.exposeInMainWorld('electron', {
   getScan: libraryId => ipcRenderer.invoke('scan:current', libraryId),
   clearScan: libraryId => ipcRenderer.invoke('scan:clear', libraryId),
 
-  getFilters: () => ipcRenderer.invoke('items:filters'),
+  getFilters: libraryId => ipcRenderer.invoke('items:filters', libraryId),
   getCounts: scanId => ipcRenderer.invoke('items:counts', scanId),
   getPage: (scanId, options) => ipcRenderer.invoke('items:page', scanId, options),
   getActionCounts: (scanId, options) => ipcRenderer.invoke('items:action-counts', scanId, options),

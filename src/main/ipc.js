@@ -426,20 +426,31 @@ function registerHandlers(win, db) {
   ipcMain.handle('scan:current', (_, libraryId) => session.describeScan(db, libraryId))
   ipcMain.handle('scan:clear', (_, libraryId) => session.clearScans(db, libraryId))
 
-  ipcMain.handle('items:filters', () => filters.describe())
-  ipcMain.handle('items:counts', (_, scanId) => itemsRepo.counts(db, scanId))
+  // Which tabs the review screen offers is the media type's answer.
+  const filtersFor = library => mediaTypes.get(library?.mediaType)?.filters ?? [filters.ALL]
+
+  ipcMain.handle('items:filters', (_, libraryId) =>
+    filters.describe(filtersFor(session.libraryOr(db, libraryId))))
+
+  ipcMain.handle('items:counts', (_, scanId) =>
+    itemsRepo.counts(db, scanId, filtersFor(scanLibrary(scanId))))
 
   ipcMain.handle('items:page', (_, scanId, options) => {
     const library = scanLibrary(scanId)
     const type = mediaTypes.get(library.mediaType)
-    const { items, total, offset } = itemsRepo.page(db, scanId, options)
+    const { items, total, offset } = itemsRepo.page(db, scanId, { ...options, filters: type?.filters })
     return { items: items.map(item => session.toBook(library.rootPath, item, type)), total, offset }
   })
 
   ipcMain.handle('items:action-counts', (_, scanId, options) => {
-    const root = scanLibrary(scanId).rootPath
+    const library = scanLibrary(scanId)
+    const root = library.rootPath
     return {
-      ...itemsRepo.actionCounts(db, scanId, { ...options, exclude: toRelative(root, options?.exclude) }),
+      ...itemsRepo.actionCounts(db, scanId, {
+        ...options,
+        filters: filtersFor(library),
+        exclude: toRelative(root, options?.exclude),
+      }),
       approved: itemsRepo.approvedCount(db, scanId),
     }
   })
@@ -452,8 +463,12 @@ function registerHandlers(win, db) {
   })
 
   ipcMain.handle('items:approve-matching', (_, scanId, options) => {
-    const root = scanLibrary(scanId).rootPath
-    return itemsRepo.approveMatching(db, scanId, { ...options, exclude: toRelative(root, options?.exclude) })
+    const library = scanLibrary(scanId)
+    return itemsRepo.approveMatching(db, scanId, {
+      ...options,
+      filters: filtersFor(library),
+      exclude: toRelative(library.rootPath, options?.exclude),
+    })
   })
 
   ipcMain.handle('items:approved', (_, scanId) => {
@@ -651,10 +666,13 @@ function registerHandlers(win, db) {
   // it happens. Built here rather than in the renderer, which no longer holds
   // the rows.
   ipcMain.handle('plan:export', async (_, { scanId, filter, query, exclude }) => {
-    const libraryPath = scanLibrary(scanId).rootPath
+    const library = scanLibrary(scanId)
+    const libraryPath = library.rootPath
     const excluded = new Set(toRelative(libraryPath, exclude))
 
-    const offerable = itemsRepo.page(db, scanId, { filter, query, limit: Number.MAX_SAFE_INTEGER })
+    const offerable = itemsRepo.page(db, scanId, {
+      filter, query, filters: filtersFor(library), limit: Number.MAX_SAFE_INTEGER,
+    })
       .items
       .filter(i => !excluded.has(i.relPath) && i.diff?.changed && i.proposedRelPath)
 

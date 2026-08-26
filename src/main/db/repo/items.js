@@ -1,5 +1,5 @@
 const { transaction, bool, nullable, json, parseJson } = require('../index')
-const { FILTERS, whereFor, SEARCH_TEXT, likePattern } = require('../../filters')
+const { whereFor, SEARCH_TEXT, likePattern, ALL } = require('../../filters')
 
 // One row per thing the scanner found. Everything here is relative to the
 // library root — see migration 001.
@@ -212,10 +212,12 @@ function countForScan(db, scanId) {
 // --- Filtering, counting and paging -------------------------------------
 //
 // All three share one definition per filter, so a tab's count can never
-// disagree with the list clicking it produces. See src/main/filters.js.
+// disagree with the list clicking it produces. The definitions belong to the
+// media type and are handed in — this file knows the `item` table, not what
+// `missing_asin` means. See src/main/filters.js.
 
-function conditions({ filter = 'all', query = '' } = {}) {
-  const clauses = [`(${whereFor(filter)})`]
+function conditions({ filter = 'all', query = '', filters = [ALL] } = {}) {
+  const clauses = [`(${whereFor(filters, filter)})`]
   const params = []
   const q = String(query ?? '').trim()
   if (q) {
@@ -228,18 +230,18 @@ function conditions({ filter = 'all', query = '' } = {}) {
 // One row: the count for every filter tab. Deliberately ignores the search
 // box, which is how the counts have always read — they say what the library
 // holds, not what the current search happens to show.
-function counts(db, scanId) {
-  const columns = FILTERS.map(f => `SUM(CASE WHEN (${f.where}) THEN 1 ELSE 0 END) AS "${f.id}"`)
+function counts(db, scanId, filters = [ALL]) {
+  const columns = filters.map(f => `SUM(CASE WHEN (${f.where}) THEN 1 ELSE 0 END) AS "${f.id}"`)
   const row = db.prepare(`SELECT ${columns.join(', ')} FROM item WHERE scan_id = ?`).get(scanId)
   const out = {}
-  for (const f of FILTERS) out[f.id] = row?.[f.id] ?? 0
+  for (const f of filters) out[f.id] = row?.[f.id] ?? 0
   return out
 }
 
 // The visible slice, plus how many there are in total so the list can say
 // "showing 60 of 812" and the keyboard can jump to the end.
-function page(db, scanId, { filter = 'all', query = '', limit = 60, offset = 0 } = {}) {
-  const { sql, params } = conditions({ filter, query })
+function page(db, scanId, { filter = 'all', query = '', filters, limit = 60, offset = 0 } = {}) {
+  const { sql, params } = conditions({ filter, query, filters })
   const total = db.prepare(`SELECT count(*) AS n FROM item WHERE scan_id = ? AND ${sql}`)
     .get(scanId, ...params).n
 
@@ -271,8 +273,8 @@ function excludeClause(exclude) {
 }
 
 // What the bulk buttons need to label themselves.
-function actionCounts(db, scanId, { filter = 'all', query = '', exclude = [] } = {}) {
-  const { sql, params } = conditions({ filter, query })
+function actionCounts(db, scanId, { filter = 'all', query = '', filters, exclude = [] } = {}) {
+  const { sql, params } = conditions({ filter, query, filters })
   const ex = excludeClause(exclude)
   const row = db.prepare(`
     SELECT
@@ -294,8 +296,8 @@ function actionCounts(db, scanId, { filter = 'all', query = '', exclude = [] } =
 // clear the selection for what is on screen.
 const MODES = { fixable: FIXABLE, safe: SAFE }
 
-function approveMatching(db, scanId, { filter = 'all', query = '', exclude = [], mode = 'fixable' } = {}) {
-  const { sql, params } = conditions({ filter, query })
+function approveMatching(db, scanId, { filter = 'all', query = '', filters, exclude = [], mode = 'fixable' } = {}) {
+  const { sql, params } = conditions({ filter, query, filters })
   const ex = excludeClause(exclude)
 
   if (mode === 'clear') {

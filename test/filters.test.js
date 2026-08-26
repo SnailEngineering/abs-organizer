@@ -5,10 +5,19 @@ const os = require('node:os')
 const path = require('node:path')
 
 const { open } = require('../src/main/db')
-const { FILTERS } = require('../src/main/filters')
+const { FILTERS } = require('../src/main/media/audiobooks/filters')
 const librariesRepo = require('../src/main/db/repo/libraries')
 const scansRepo = require('../src/main/db/repo/scans')
-const itemsRepo = require('../src/main/db/repo/items')
+const repo = require('../src/main/db/repo/items')
+
+// The repo takes the media type's filters rather than importing a list of its
+// own. These fixtures are audiobooks, so that is the list handed in — every
+// assertion below is unchanged.
+const itemsRepo = {
+  ...repo,
+  counts: (db, scanId) => repo.counts(db, scanId, FILTERS),
+  page: (db, scanId, options = {}) => repo.page(db, scanId, { ...options, filters: FILTERS }),
+}
 
 // The filters moved from JS predicates in the renderer to SQL fragments in the
 // main process. This file holds the *old* implementation, copied verbatim, and
