@@ -17,6 +17,7 @@
     "dist:dir": "npm run build && electron-builder --dir"
   },
   "dependencies": {
+    "music-metadata": "^11.15.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
