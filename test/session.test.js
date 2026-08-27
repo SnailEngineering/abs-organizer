@@ -458,3 +458,37 @@ test('session: the media type list is what the add flow chooses from', () => {
   assert.deepEqual(types.map(t => t.id), ['audiobooks', 'movies', 'tv', 'music'])
   assert.equal(types.filter(t => t.status === 'ready').map(t => t.id).join(), 'audiobooks,movies,tv')
 })
+
+// --- rebuilding an item from its row --------------------------------------
+
+test('session: what the scan worked out survives a round trip through the row', () => {
+  // An episode called "03.mkv" takes its season from the folder holding it,
+  // not from its own name. Reading the row back through the name alone lost
+  // both the season and the episode, so the edit drawer and the layout preview
+  // re-proposed it into a season it was never in.
+  const tv = require('../src/main/media/tv')
+  const item = session.toItem('/lib', {
+    relPath: path.join('The Bear', 'Season 02', '03.mkv'),
+    name: '03.mkv',
+    kind: 'file',
+    depth: 2,
+    extra: { show: 'The Bear', seasonFolder: 'Season 02', season: 2, episodes: [3] },
+  }, tv)
+
+  assert.equal(item.season, 2, 'the folder said so, and the scan kept it')
+  assert.deepEqual(item.episodes, [3])
+  assert.equal(item.show, 'The Bear')
+})
+
+test('session: a media type cannot overwrite the core\'s own fields', () => {
+  // `kind` decides which preflight guard applies and which executor path runs.
+  // It is not a type's to change from inside `extra`.
+  const item = session.toItem('/lib', {
+    relPath: 'Book', name: 'Book', kind: 'folder', depth: 0,
+    extra: { kind: 'file', path: '/etc/passwd', relativePath: '../..' },
+  }, audiobooks)
+
+  assert.equal(item.kind, 'folder')
+  assert.equal(item.path, path.join('/lib', 'Book'))
+  assert.equal(item.relativePath, 'Book')
+})

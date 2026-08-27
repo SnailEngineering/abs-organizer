@@ -309,7 +309,6 @@ function toItem(root, item, type = null) {
     depth: item.depth,
     segments: item.relPath.split(path.sep),
     folderName: item.name,
-    ...(type?.fieldsFromName?.(item.name) ?? {}),
     classification: item.classification,
     notInAuthorFolder: !!item.extra?.notInAuthorFolder,
     metadata: item.metadata,
@@ -330,9 +329,20 @@ function toItem(root, item, type = null) {
     out.multiDisc = true
     out.discCount = item.extra.discCount ?? null
   }
-  // The rest of what the type kept in `extra` — a film's companion files, the
-  // shelf it was found on — carried through under the names it stored them by.
-  for (const [key, value] of Object.entries(item.extra ?? {})) {
+
+  // What the type reads off the name, and then what the scan worked out on top
+  // of it. `extra` wins, deliberately: the name is only one of the things a
+  // scan looks at, and for two media types it is the weaker one. A television
+  // episode called `03.mkv` takes its season from the folder holding it, and a
+  // track called `04.flac` takes almost everything from its tags — so an item
+  // rebuilt from its row out of the name alone would come back knowing less
+  // than the scan that stored it, and the edit drawer would re-propose it into
+  // the wrong place.
+  //
+  // Neither may touch the core's own fields above: `kind` decides which
+  // preflight guard applies, and it is not a media type's to overwrite.
+  const named = type?.fieldsFromName?.(item.folderName ?? item.name) ?? {}
+  for (const [key, value] of Object.entries({ ...named, ...(item.extra ?? {}) })) {
     if (!(key in out)) out[key] = value
   }
   return out
