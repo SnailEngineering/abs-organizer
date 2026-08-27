@@ -245,5 +245,6 @@ function move(proposal, libraryPath, batchId, capabilities = {}) {
 }
 
 module.exports = {
-  move, moveFolder, moveFile, planBatch, readLog, readRaw, appendEvents, moveLogPath, REFUSED,
+  move, moveFolder, moveFile, planBatch, readLog, readRaw, appendEvents, moveLogPath,
+  pruneEmptyAncestors, REFUSED,
 }

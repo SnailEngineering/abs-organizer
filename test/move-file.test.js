@@ -214,3 +214,99 @@ test('move file: a journal written before file moves existed reads as folders', 
   const [entry] = executor.readLog(root)
   assert.equal(entry.kind, 'folder')
 })
+
+// --- undo -----------------------------------------------------------------
+
+const history = require('../src/main/history')
+
+async function movedFilm(root) {
+  const from = here(root, 'Inception.2010.mkv')
+  const batchId = executor.planBatch(root, [{
+    kind: 'file', path: from,
+    proposedPath: here(root, 'Inception (2010)', 'Inception (2010).mkv'),
+    sidecars: ['Inception.2010.srt', 'Inception.2010.nfo'],
+  }])
+  await executor.moveFile({
+    kind: 'file', path: from,
+    proposedPath: here(root, 'Inception (2010)', 'Inception (2010).mkv'),
+    sidecars: ['Inception.2010.srt', 'Inception.2010.nfo'],
+  }, root, batchId, ALLOWED)
+  return { batchId, from }
+}
+
+const filmFixture = () => fixture(['Inception.2010.mkv', 'Inception.2010.srt', 'Inception.2010.nfo'])
+
+test('undo: a film and its companions go back together', async () => {
+  const root = filmFixture()
+  const { batchId } = await movedFilm(root)
+
+  const results = history.executeUndo(root, batchId)
+  assert.equal(results.length, 1, 'three renames, one operation to undo')
+  assert.equal(results[0].status, 'undone')
+
+  for (const name of ['Inception.2010.mkv', 'Inception.2010.srt', 'Inception.2010.nfo']) {
+    assert.ok(fs.existsSync(here(root, name)), name)
+  }
+  assert.ok(!fs.existsSync(here(root, 'Inception (2010)')), 'the folder it made is gone')
+})
+
+test('undo: the plan names the film, not one of its subtitles', async () => {
+  const root = filmFixture()
+  const { batchId, from } = await movedFilm(root)
+
+  const [plan] = history.planUndo(root, batchId)
+  assert.equal(plan.ok, true)
+  assert.equal(plan.undoTo, from)
+  assert.equal(plan.files.length, 3, 'and it carries the whole set')
+})
+
+test('undo: a film whose original name is taken again is not half-reversed', async () => {
+  // Putting a film back without its subtitles is the same damage undo exists
+  // to repair, so the whole operation is refused.
+  const root = filmFixture()
+  const { batchId } = await movedFilm(root)
+  fs.writeFileSync(here(root, 'Inception.2010.srt'), 'something else moved in')
+
+  const [result] = history.executeUndo(root, batchId)
+  assert.equal(result.ok, false)
+  assert.match(result.reason, /occupied/)
+  assert.ok(fs.existsSync(here(root, 'Inception (2010)', 'Inception (2010).mkv')),
+    'the film stayed where it was')
+})
+
+test('undo: every file of an operation is settled, not just the film', async () => {
+  // A subtitle still reading `moved` would offer to be undone again on its own.
+  const root = filmFixture()
+  const { batchId } = await movedFilm(root)
+  history.executeUndo(root, batchId)
+
+  const stillMoved = executor.readLog(root).filter(e => e.batchId === batchId && e.status === 'moved')
+  assert.deepEqual(stillMoved, [])
+  assert.deepEqual(history.planUndo(root, batchId), [], 'and there is nothing left to undo')
+})
+
+test('undo: a folder move is still one operation on its own', async () => {
+  const root = fixture(['Books/A Book/x.m4b'])
+  const from = here(root, 'Books', 'A Book')
+  const to = here(root, 'A Book')
+  const batchId = executor.planBatch(root, [{ path: from, proposedPath: to }])
+  await executor.moveFolder({ path: from, proposedPath: to }, root, batchId)
+
+  const [result] = history.executeUndo(root, batchId)
+  assert.equal(result.status, 'undone')
+  assert.ok(fs.existsSync(here(root, 'Books', 'A Book', 'x.m4b')))
+})
+
+test('undo: a batch recorded before groups existed still reverses', async () => {
+  const root = fixture(['New Name'])
+  fs.writeFileSync(path.join(root, 'moves.log'),
+    JSON.stringify({
+      event: 'moved', batchId: 'old', kind: undefined,
+      from: here(root, 'Old Name'), to: here(root, 'New Name'),
+      timestamp: '2026-01-01T00:00:00Z',
+    }) + '\n')
+
+  const [result] = history.executeUndo(root, 'old')
+  assert.equal(result.status, 'undone')
+  assert.ok(fs.existsSync(here(root, 'Old Name')))
+})
