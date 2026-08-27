@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 
-const { diffLocation: diffFor, describeDiff: describeFor, diffVocabulary, sameNumber } = require('../src/main/structure')
+const { diffLocation: diffFor, describeDiff: describeFor, diffVocabulary, sameNumber, storedDiff } = require('../src/main/structure')
 const { parseBookFolder, hasSeriesNumber } = require('../src/main/media/audiobooks/folder-name')
 const audiobooks = require('../src/main/media/audiobooks')
 
@@ -246,4 +246,28 @@ test('diffLocation: a role that has not changed stays unchanged', () => {
   assert.equal(d.show, false)
   assert.equal(d.season, false)
   assert.equal(d.episodeTitle, true, 'only the file was renamed')
+})
+
+// --- what a diff is worth keeping -----------------------------------------
+
+test('structure: a stored diff keeps the flags and drops both sides of the comparison', () => {
+  // `computeIssues` reads `current` and `proposed` to word an issue — "No year
+  // in the folder name" rather than "Wrong year" — and it does that in the
+  // same breath as the diff is made. Nothing reads them back out of the
+  // database, and kept there they were the single largest thing in it.
+  const diff = diffFor(
+    path.join('Books', 'Warbreaker'),
+    path.join('Brandon Sanderson', 'Warbreaker [B003EZYDBO]'),
+    audiobooks
+  )
+  assert.ok(diff.current && diff.proposed, 'both sides are there for the issue rules')
+
+  const stored = storedDiff(diff)
+  assert.equal(stored.current, undefined)
+  assert.equal(stored.proposed, undefined)
+  assert.equal(stored.author, diff.author, 'every flag survives')
+  assert.equal(stored.structural, diff.structural)
+  assert.equal(stored.cosmetic, diff.cosmetic)
+  assert.equal(stored.changed, diff.changed)
+  assert.equal(storedDiff(null), null)
 })

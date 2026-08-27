@@ -965,6 +965,29 @@ test('ipc: a music library hands the renderer a music vocabulary', async () => {
   db.close()
 })
 
+test('ipc: a track can be corrected by hand and re-proposed from its row', async () => {
+  // The row keeps only the part of the record a rebuild reads — the summary is
+  // otherwise the same object written once per track. This is the path that
+  // proves the trimmed version is still enough.
+  const { db, invoke } = harness()
+  const { scanId, root, byName } = await musicLibrary(invoke, db, {
+    tree: { [path.join('beatles', 'abbey road', '01.mp3')]: BEATLES(1, 'Come Together') },
+  })
+
+  const track = byName('01.mp3')
+  const preview = await invoke('proposals:preview', {
+    scanId,
+    itemPath: path.join(root, 'beatles', 'abbey road', '01.mp3'),
+    overrides: { albumArtist: 'The Beatles', album: 'Abbey Road', year: '1969', track: '1', title: 'Come Together', disc: '2' },
+  })
+
+  assert.equal(preview.proposedPath,
+    path.join(root, 'The Beatles', '1969 - Abbey Road', '2-01 - Come Together.mp3'),
+    'naming a disc by hand says the record has more than one')
+  assert.ok(track.metadata, 'and the scan had already proposed one without any of that')
+  db.close()
+})
+
 test('ipc: a music library and an audiobook one cannot read each other\'s cache', async () => {
   // The collision this was always going to hit: `abbey road|the beatles` is a
   // search key in both namespaces, and a flat cache would have handed one

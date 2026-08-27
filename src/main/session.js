@@ -5,7 +5,7 @@ const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
 const cacheRepo = require('./db/repo/cache')
 const mediaTypes = require('./media')
-const { diffVocabulary } = require('./structure')
+const { diffVocabulary, storedDiff } = require('./structure')
 
 // Library and scan state, and the translation between a database row and the
 // object shape the renderer works in.
@@ -359,7 +359,7 @@ function toRecord(item, { matchScore = 0, type = null } = {}) {
     matchScore,
     confidence: item.confidence ?? 0,
     proposedRelPath: item.proposedRelativePath ?? null,
-    diff: item.diff ?? null,
+    diff: storedDiff(item.diff),
     structural: !!item.structural,
     cosmetic: !!item.cosmetic,
     pending: !!item.pending,

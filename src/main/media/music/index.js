@@ -4,6 +4,7 @@ const detect = require('./detect')
 const classifier = require('./classifier')
 const { names, parseTrackName } = require('./track')
 const { computeIssues } = require('./issues')
+const { compactTags } = require('./tags')
 const { FILTERS } = require('./filters')
 const { TOKENS, TEMPLATES } = require('./layout')
 const { diffLocation } = require('../../structure')
@@ -23,6 +24,18 @@ const { compact } = require('../../match')
 // copying between drives that mangled the path. So the tags are read during
 // the scan and MusicBrainz is asked only about what they leave unsaid — which
 // is also the only way a library of eighteen thousand tracks ever finishes.
+
+// What an item rebuilt from its row needs to know about the record it is on.
+// The rest of the summary — whether it is live, a box set, a compilation — is
+// already settled into the item's classification and its issues.
+const albumFor = album => ({
+  albumArtist: album.albumArtist ?? null,
+  album: album.album ?? null,
+  year: album.year ?? null,
+  edition: album.edition ?? null,
+  discTotal: album.discTotal ?? 1,
+  ...(album.releaseId ? { releaseId: album.releaseId } : {}),
+})
 
 const music = {
   id: 'music',
@@ -119,9 +132,11 @@ const music = {
   // item rebuilt from its row without them would fall back to the file name —
   // which for this type is the weakest signal there is.
   extraFor: item => ({
-    ...(item.tags ? { tags: item.tags } : {}),
+    ...(item.tags ? { tags: compactTags(item.tags) } : {}),
     ...(item.tagError ? { tagError: item.tagError } : {}),
-    ...(item.album ? { album: item.album } : {}),
+    // The album summary is the same object for every track on the record, so
+    // only the part a rebuild reads is written twenty times over.
+    ...(item.album ? { album: albumFor(item.album) } : {}),
     ...(item.albumKey ? { albumKey: item.albumKey } : {}),
     ...(item.albumFolder ? { albumFolder: item.albumFolder } : {}),
     ...(item.discFolder ? { discFolder: item.discFolder } : {}),

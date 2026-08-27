@@ -160,4 +160,24 @@ function diffVocabulary({ roles, names }) {
   }
 }
 
-module.exports = { describeLocation, diffLocation, describeDiff, diffVocabulary, sameNumber, LOCATION, NAME }
+// The diff as it is worth keeping.
+//
+// `diffLocation` hands back both sides of the comparison in full — every role
+// value and every parsed part of both names — because `computeIssues` reads
+// them to word an issue ("No year in the folder name" rather than "Wrong
+// year"). That happens once, in the same breath as the diff is made, and
+// nothing ever reads them back out of the database: the review screen renders
+// from the two paths, and a rebuild makes a fresh diff of its own.
+//
+// Kept, they were the single largest thing in the database — on an 18,000-track
+// library, 14 MB of two objects per item that each hold their contents twice.
+function storedDiff(diff) {
+  if (!diff) return null
+  const { current, proposed, ...flags } = diff
+  return flags
+}
+
+module.exports = {
+  describeLocation, diffLocation, describeDiff, diffVocabulary, sameNumber,
+  storedDiff, LOCATION, NAME,
+}

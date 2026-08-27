@@ -105,6 +105,27 @@ function empty(tags) {
 
 const NO_TAGS = normalizeTags({}, {})
 
+// The tags worth keeping once the scan is over.
+//
+// Everything above is read from the file and used while the library is being
+// classified; only some of it is ever wanted again. What a rebuild needs is
+// what identifies the record and the track on it — the genre, the codec, the
+// separate artist list and the full date are read, used and dropped. Over
+// eighteen thousand tracks the difference is megabytes of the same words.
+const KEPT = [
+  'releaseId', 'releaseGroupId', 'album', 'albumArtist', 'artist',
+  'title', 'track', 'trackTotal', 'disc', 'discTotal', 'year',
+]
+
+function compactTags(tags) {
+  if (!tags) return null
+  const out = {}
+  for (const key of KEPT) {
+    if (tags[key] != null) out[key] = tags[key]
+  }
+  return out
+}
+
 // Read one file. Never throws: a truncated download, a permissions problem or
 // a file that is not really audio all come back as an error beside empty tags,
 // and the caller carries on with the path.
@@ -120,5 +141,5 @@ async function readTags(filePath) {
 
 module.exports = {
   readTags, normalizeTags, complete, identifiesAlbum, empty, useLibrary,
-  yearOf, NO_TAGS,
+  compactTags, yearOf, NO_TAGS, KEPT,
 }
