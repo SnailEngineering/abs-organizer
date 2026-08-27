@@ -363,7 +363,11 @@ function registerHandlers(win, db) {
 
   // --- scanning -----------------------------------------------------------
 
-  ipcMain.handle('library:scan', async (_, libraryId) => {
+  // Walk, classify, store, and leave the metadata lookups running behind it.
+  // Extracted from the handler so that a failure anywhere in it clears the run
+  // registered below — otherwise a library that failed to scan would read
+  // "scanning" on the home screen for the rest of the session.
+  async function startScan(libraryId) {
     const library = session.libraryOr(db, libraryId)
     if (!library) throw new Error('no library to scan')
     // A type whose phase has not landed has no scanner to run. The home screen
@@ -385,6 +389,15 @@ function registerHandlers(win, db) {
 
     type.resetCancel()
 
+    // Registered before the walk, not after it. Two things read this map: the
+    // home screen's "scanning" pill, and cancellation. Both were blind to
+    // everything before enrichment — which for three media types is a moment,
+    // and for a music library is the several minutes it takes to read the tags
+    // out of eighteen thousand files. The full run replaces this one below.
+    const placeholder = { libraryId: library.id, scanId: null, cancelled: false, pending: [], stats: () => ({}) }
+    enrichments.set(library.id, placeholder)
+    const cancelled = () => placeholder.cancelled || enrichments.get(library.id) !== placeholder
+
     const progress = (phase, message, value) =>
       win.webContents.send('scan:progress', { libraryId: library.id, phase, message, progress: value })
 
@@ -402,8 +415,19 @@ function registerHandlers(win, db) {
       },
     })
 
-    progress('classifying', `Classifying ${folders.length} folders…`, 0.5)
-    const classified = type.classifyAll(folders)
+    // Classification is pattern-matching on a name and a depth for three of
+    // the four types, and is over before it starts. For music it is the scan:
+    // a track's tags are inside the file, and reading eighteen thousand of
+    // them is real work with real progress. So the hook is awaited, and given
+    // somewhere to report — a type that answers synchronously is unaffected.
+    progress('classifying', `Reading ${folders.length} ${noun(folders.length)}…`, 0.5)
+    const classified = await type.classifyAll(folders, {
+      isCancelled: cancelled,
+      onProgress: ({ done, total }) => {
+        progress('classifying', `Reading ${done.toLocaleString()} of ${total.toLocaleString()} ${noun(total)}…`,
+          0.5 + 0.2 * (total ? done / total : 0))
+      },
+    })
 
     // Every item starts as a placeholder so the library is browsable at once.
     const items = classified.map(item => ({
@@ -468,6 +492,18 @@ function registerHandlers(win, db) {
     runEnrichment(run, classified, carriedOver)
 
     return session.describeScan(db, library.id)
+  }
+
+  ipcMain.handle('library:scan', async (_, libraryId) => {
+    try {
+      return await startScan(libraryId)
+    } catch (err) {
+      // Only ever the placeholder: a run that got as far as a scan id has
+      // enrichment behind it, and that clears up after itself.
+      const library = session.libraryOr(db, libraryId)
+      if (library && enrichments.get(library.id)?.scanId == null) enrichments.delete(library.id)
+      throw err
+    }
   })
 
   ipcMain.handle('library:cancel', (_, libraryId) => {
