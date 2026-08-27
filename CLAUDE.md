@@ -27,14 +27,17 @@ deliberately and the phase order carries real dependencies.
 |---|---|---|
 | Audiobooks | [Audnexus](https://api.audnex.us) (the API AudioBookshelf uses internally) | shipping |
 | Movies | TMDB | shipping (the only type that renames files) |
-| TV | TMDB / TVDB | planned |
+| TV | TMDB TV (its own cache namespace) | shipping (episodes are files) |
 | Music | file tags + MusicBrainz | planned |
 
 Each type owns its own folder-name parsing, provider client, classifications and layout templates.
 The scanner, diff, preflight, executor, move journal and undo are shared and media-agnostic.
 
 The shared diff compares a path by the roles a type declares, plus two components the core owns for
-what those roles leave unsaid — and both exist because a movie has one role where an audiobook has
+what those roles leave unsaid. A type's **role ids and its name components must not collide** —
+television reads a `show` and a `season` out of a file name and has folders of those names above it,
+and flattening the two would silently lose the folder comparison. `describeLocation` keeps them
+apart for comparing and merged for reading; a conformance test pins the rest — and both exist because a movie has one role where an audiobook has
 three:
 
 - **`location`** — it is somewhere else and no path role explains it. A film on a genre shelf would
@@ -249,6 +252,33 @@ No API key required. Rate-limit politely (1 req/s is fine).
   the app keeps following the OS. `src/shared/theme.mjs` is the one place the two background
   colours live, because the main process has to hand one to the `BrowserWindow` before there is a
   renderer to ask
+
+## TV: target directory structure
+
+```
+Show Name/
+  Season 01/
+    Show Name - S01E01 - Episode Title.mkv
+    Show Name - S01E02-E03 - Two Parter.mkv    ← one file, two episodes
+  Season 00/                                    ← specials
+```
+
+An **episode is a file**, not a folder — the one place this app's shape differs most from the
+others. The show and season folders are path roles, and an episode's own move corrects them: moving
+every episode of `Last of Us/season 01/` into `The Last of Us/Season 01/` renames both folders as a
+side effect, and the executor prunes the emptied ones. Rules:
+
+- **The show comes from the folder, not the file.** A scene release abbreviates it to
+  `Star.Trek.SNW` where the folder spells it out
+- **The season comes from the file's name where it has one, the folder otherwise** — `03.mkv` in
+  `Season 02` is placed, and `S03E01.mkv` in `Season 02` is believed over its folder
+- **Anything that cannot be placed is reported, never guessed.** An episode filed as the wrong
+  episode is worse than one left alone
+- **`neverBulk`** — specials and multi-episode files are approvable one at a time and never swept
+  up by a bulk action. A file holding two episodes cannot be renamed for one without losing the
+  other
+- **`parent_item_id` is unused.** The hierarchy is the path roles; show and season rows would be
+  items that never move
 
 ## File operations
 

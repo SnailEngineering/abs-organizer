@@ -7,7 +7,7 @@ up with the relevant metadata provider, and shows you every proposed folder move
 current path, proposed path, confidence — before anything is touched on disk.
 
 Audiobooks work today, against the same [Audnexus](https://api.audnex.us) API AudioBookshelf uses
-internally, and Movies work against TMDB. TV and Music are being built on the same machinery;
+internally, and Movies and TV work against TMDB. Music is being built on the same machinery;
 `TODO.md` is the plan.
 
 ## Why it exists
@@ -35,8 +35,16 @@ Inception (2010)/
 Blade Runner (1982) {edition-Final Cut}/
 ```
 
-Neither layout is fixed. Both are patterns you can change in the library's settings, previewed
-against real items before you save.
+Television is the same idea one level deeper, and the episode is a file rather than a folder:
+
+```
+The Last of Us/
+  Season 01/
+    The Last of Us - S01E03 - Long, Long Time.mkv
+```
+
+None of these layouts is fixed. They are patterns you can change in the library's settings,
+previewed against real items before you save.
 
 ## The safety model
 

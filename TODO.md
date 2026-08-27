@@ -204,25 +204,49 @@ left behind that the rest of the plan depends on is noted here or in the appendi
     filing a loose film creates a folder, and undoing that left an empty one behind for the next
     scan to report.
 
+- **Phase 8 — TV shows.** Television inverts what the other types assume: an episode is a *file*,
+  and the show and season folders above it are containers whose names the episode's own move
+  corrects. So no folder is ever an item, `capabilities.moves` is `'file'`, and this is the second
+  type to declare `renamesFiles` — which is why Phase 7 came first. `tv/episode.js` reads S01E01,
+  the older 1x01, two or three episodes in one file, specials in season zero, anime numbered
+  straight through, and daily shows numbered by date; absolute numbering is counted into a season
+  through the provider's season list, and a date is matched against air dates. TMDB TV sits behind
+  its own cache namespace — "Fargo" is both a film and a show — reusing the movie library's key. A
+  show resolves once per folder name and a season's episode list once per season, so two hundred
+  episodes of one series cost two requests.
+
+  Specials and multi-episode files are `neverBulk` on the media type: approvable one at a time,
+  never swept up by a bulk action, and excluded from the counts too so "Select safe fixes (5)" never
+  turns out to mean three.
+
+  One deviation from the plan as written: **`parent_item_id` is not used.** The three-level
+  hierarchy is expressed by the path roles the diff already had — show / season / episode, the same
+  mechanism as author / series / book — and an episode's move carries its show and season folders
+  with it, the old ones pruned when they empty. Show and season rows would have been items that
+  never move, and nothing needed them: the review screen is a flat list of episodes, exactly as the
+  mock draws it. The column stays for Music, where an album genuinely is a move unit with tracks
+  under it.
+
+  Two things this turned up, both fixed in the core:
+
+  - **A parsed name could overwrite a path role of the same name.** Television is the first type
+    whose parser and roles share vocabulary — a `show` and a `season` in the file name, and folders
+    of those names above it — and `describeLocation` flattened both into one object. A library where
+    every show folder needed renaming reported none of them. The two halves are now compared
+    separately and still flattened for the issue rules, and a conformance test pins that no type's
+    reported components collide with its role ids.
+  - **A review card with an empty title rendered a blank line** rather than falling back to the
+    item's own name.
+
+  The release-noise rules and the video-file rules are now shared with movies (`media/release-noise.js`,
+  `media/video.js`): a film and an episode arrive damaged the same way and meet the same extras
+  folders, and two copies would drift. The scanner hook `strayFiles` became `filesIn`, since for
+  television it is not strays but the entire library.
 
 
 
 
----
 
-## Phase 8 — TV shows
-
-- [ ] Provider: TMDB TV (reuses the Phase 6 key) or TVDB — pick one and keep the cache namespaced
-- [ ] Three-level hierarchy — show / season / episode — using `item.parent_item_id`
-- [ ] Episode parsing: `S01E01`, `1x01`, `S01E01E02` (multi-episode), `S00` specials, absolute
-      numbering, date-based episodes
-- [ ] Per the mock: **specials and multi-episode files are excluded from bulk actions.** Individually
-      approvable, never swept up in a bulk approve
-- [ ] Templates: `{show} ({year})/Season {season:02}/{show} - S{season:02}E{episode:02} - {title}`
-      with Plex and Jellyfin presets
-- [ ] Season folder normalisation: `S01`, `Season1`, `season 01` → `Season 01`
-- [ ] Missing-metadata state — an episode file that matches no known episode is reported, never guessed
-- [ ] Tests: episode parser corpus, hierarchy building, multi-episode exclusion from bulk selection
 
 ---
 
