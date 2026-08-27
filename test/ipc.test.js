@@ -732,6 +732,261 @@ async function scannedLibrary(invoke, db, { layout } = {}) {
   return { library, scanId, root, byTitle: by }
 }
 
+// --- music ----------------------------------------------------------------
+
+// A real MP3: an ID3v2.3 header, the frames, and one silent MPEG frame. A
+// fully tagged track never reaches a provider, so a music library scans end to
+// end without going near the network.
+function id3(frames) {
+  const body = Buffer.concat(Object.entries(frames).map(([id, value]) => {
+    const data = Buffer.concat([Buffer.from([0x03]), Buffer.from(String(value), 'utf8'), Buffer.from([0])])
+    const head = Buffer.alloc(10)
+    head.write(id, 0, 'latin1')
+    head.writeUInt32BE(data.length, 4)
+    return Buffer.concat([head, data])
+  }))
+  const size = Buffer.from([(body.length >> 21) & 0x7f, (body.length >> 14) & 0x7f, (body.length >> 7) & 0x7f, body.length & 0x7f])
+  const audio = Buffer.alloc(417)
+  audio[0] = 0xff; audio[1] = 0xfb; audio[2] = 0x90
+  return Buffer.concat([Buffer.from('ID3'), Buffer.from([3, 0, 0]), size, body, audio])
+}
+
+// Abbey Road as MusicBrainz returns it, plus a confirmed miss for everything
+// else these fixtures use. A fully tagged track never asks a provider anything,
+// but an untagged one does — and no test is allowed near the network.
+const ABBEY_ROAD = {
+  releaseId: '1b022e01-4da6-387b-8658-8678046e4cef',
+  releaseGroupId: '8e739ee4-77b5-3e4e-9d33-1c8b0e0f4e8e',
+  album: 'Abbey Road', albumArtist: 'The Beatles', year: '1969', edition: null,
+  discTotal: 1, trackTotal: 3, coverUrl: null,
+  discs: [{ disc: 1, tracks: [
+    { track: 1, title: 'Come Together', artist: 'The Beatles' },
+    { track: 2, title: 'Something', artist: 'The Beatles' },
+    { track: 3, title: "Maxwell's Silver Hammer", artist: 'The Beatles' },
+  ] }],
+}
+
+// `tree` maps a relative path to the tags that file carries, or null for one
+// with none written into it at all.
+async function musicLibrary(invoke, db, { tree, layout, misses = [] } = {}) {
+  const cacheRepo = require('../src/main/db/repo/cache')
+  const cache = cacheRepo.forProvider(db, 'musicbrainz')
+  cache.setBySearch('Abbey Road', 'The Beatles', { metadata: ABBEY_ROAD, matchScore: 1 })
+  cache.setById(ABBEY_ROAD.releaseId, { metadata: ABBEY_ROAD, matchScore: 1 })
+  for (const [album, artist] of misses) {
+    cache.setBySearch(album, artist, { metadata: null, notFound: true, matchScore: 0 })
+  }
+
+  const root = tempDir('music')
+  for (const [rel, frames] of Object.entries(tree)) {
+    const full = path.join(root, rel)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, frames ? id3(frames) : Buffer.from('not really audio'))
+  }
+
+  const { library } = await invoke('libraries:add', { mediaType: 'music', rootPath: root, name: 'Music' })
+  if (layout) await invoke('libraries:update', library.id, { layout })
+
+  const { scanId } = await invoke('library:scan', library.id)
+  let items = []
+  const total = Object.keys(tree).length
+  for (let i = 0; i < 400; i++) {
+    items = (await invoke('items:page', scanId, { filter: 'all' })).items
+    if (items.length >= total && items.every(e => !e.pending)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  return { library, scanId, root, items, byName: n => items.find(e => e.folderName === n) }
+}
+
+const BEATLES = (track, title) => ({
+  TIT2: title, TPE1: 'The Beatles', TPE2: 'The Beatles',
+  TALB: 'Abbey Road', TRCK: `${track}/17`, TPOS: '1/1', TDRC: '1969',
+})
+
+test('ipc: a music library can be added, scanned, approved and executed end to end', async () => {
+  const { db, invoke } = harness()
+  const { scanId, root, byName } = await musicLibrary(invoke, db, {
+    tree: {
+      [path.join('beatles', 'abbey road', '01.mp3')]: BEATLES(1, 'Come Together'),
+      [path.join('beatles', 'abbey road', 'Track 02.mp3')]: BEATLES(2, 'Something'),
+    },
+  })
+
+  const first = byName('01.mp3')
+  assert.equal(first.kind, 'file', 'a track is a file')
+  assert.equal(first.metadata.source, 'tags', 'nothing was asked of a provider')
+  assert.equal(first.metadata.title, 'Come Together')
+  assert.equal(
+    first.proposedRelativePath,
+    path.join('The Beatles', '1969 - Abbey Road', '01 - Come Together.mp3'),
+    'the artist and album folders are corrected by the track\'s own move'
+  )
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  const { results } = await invoke('proposals:execute', {
+    scanId, approved: await invoke('items:approved', scanId),
+  })
+
+  assert.deepEqual(results.map(r => r.status).sort(), ['moved', 'moved'])
+  assert.deepEqual(fs.readdirSync(path.join(root, 'The Beatles', '1969 - Abbey Road')).sort(), [
+    '01 - Come Together.mp3', '02 - Something.mp3',
+  ])
+  assert.ok(!fs.existsSync(path.join(root, 'beatles')), 'the old artist folder is pruned once it empties')
+  db.close()
+})
+
+test('ipc: the tags win over the path, which is the thing the path got wrong', async () => {
+  // Every other media type reads the folder name because it is all there is.
+  // Here the folder says one thing and the file says another, and the file was
+  // written once by whatever ripped the disc.
+  const { db, invoke } = harness()
+  const { byName } = await musicLibrary(invoke, db, {
+    tree: {
+      [path.join('Various', 'Unknown Album', '05 - track.mp3')]: BEATLES(5, 'Octopus’s Garden'),
+    },
+  })
+
+  const track = byName('05 - track.mp3')
+  assert.equal(track.metadata.albumArtist, 'The Beatles')
+  assert.equal(track.metadata.album, 'Abbey Road')
+  assert.equal(track.proposedRelativePath,
+    path.join('The Beatles', '1969 - Abbey Road', '05 - Octopus’s Garden.mp3'))
+  db.close()
+})
+
+test('ipc: a track carries its lyrics file with it', async () => {
+  const { db, invoke } = harness()
+  const { scanId, root } = await musicLibrary(invoke, db, {
+    tree: { [path.join('beatles', 'abbey road', '01.mp3')]: BEATLES(1, 'Come Together') },
+  })
+  fs.writeFileSync(path.join(root, 'beatles', 'abbey road', '01.lrc'), 'lyrics')
+
+  // Rescan so the sidecar is seen, then move.
+  const rescan = await invoke('library:scan', (await invoke('libraries:list'))[0].id)
+  for (let i = 0; i < 400; i++) {
+    const { items } = await invoke('items:page', rescan.scanId, { filter: 'all' })
+    if (items.length > 0 && items.every(e => !e.pending)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  await invoke('items:approve-matching', rescan.scanId, { filter: 'all', mode: 'fixable' })
+  await invoke('proposals:execute', {
+    scanId: rescan.scanId, approved: await invoke('items:approved', rescan.scanId),
+  })
+
+  assert.deepEqual(fs.readdirSync(path.join(root, 'The Beatles', '1969 - Abbey Road')).sort(), [
+    '01 - Come Together.lrc', '01 - Come Together.mp3',
+  ])
+  assert.ok(scanId, 'the first scan is what put the library there')
+  db.close()
+})
+
+test('ipc: a track with nothing written in it is filed from its path, and never in bulk', async () => {
+  // An untagged rip is placed by guesswork, so it is approvable one at a time
+  // and left out of the bulk counts.
+  const { db, invoke } = harness()
+  const { scanId, byName } = await musicLibrary(invoke, db, {
+    tree: { [path.join('Nirvana', '1991 - Nevermind', '01 - Smells Like Teen Spirit.mp3')]: null },
+    misses: [['Nevermind', 'Nirvana']],
+  })
+
+  const track = byName('01 - Smells Like Teen Spirit.mp3')
+  assert.equal(track.classification, 'untagged')
+
+  const counts = await invoke('items:action-counts', scanId, { filter: 'all' })
+  assert.equal(counts.fixable, 0, 'a guess is never swept up')
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  assert.deepEqual(await invoke('items:approved', scanId), [], 'and nothing was selected')
+  db.close()
+})
+
+test('ipc: a track nothing can number is reported, never guessed', async () => {
+  const { db, invoke } = harness()
+  const { byName } = await musicLibrary(invoke, db, {
+    tree: { [path.join('The Beatles', 'Abbey Road', 'unknown.mp3')]: null },
+  })
+
+  const track = byName('unknown.mp3')
+  assert.equal(track.classification, 'unnumbered')
+  assert.equal(track.proposedRelativePath, null, 'filing it as some other track is worse')
+  assert.ok(track.issues.some(i => i.code === 'unnumbered'))
+  db.close()
+})
+
+test('ipc: an untagged track the record can name gets its number from the record', async () => {
+  // The one place a title is allowed to do the placing: nothing numbered this
+  // file, but the record has exactly one track by that name.
+  const { db, invoke } = harness()
+  const { byName } = await musicLibrary(invoke, db, {
+    tree: { [path.join('The Beatles', 'Abbey Road', 'Something.mp3')]: null },
+  })
+
+  const track = byName('Something.mp3')
+  assert.equal(track.metadata.track, 2)
+  assert.equal(track.proposedRelativePath,
+    path.join('The Beatles', '1969 - Abbey Road', '02 - Something.mp3'))
+  assert.ok(!track.issues.some(i => i.code === 'unnumbered'),
+    'the record answered the question the file could not')
+  db.close()
+})
+
+test('ipc: a music library uses its own layout presets', async () => {
+  const { db, invoke } = harness()
+  const { byName } = await musicLibrary(invoke, db, {
+    tree: { [path.join('beatles', 'abbey road', '01.mp3')]: BEATLES(1, 'Come Together') },
+    layout: 'plex',
+  })
+
+  assert.equal(byName('01.mp3').proposedRelativePath,
+    path.join('The Beatles', 'Abbey Road (1969)', '01 - Come Together.mp3'))
+  db.close()
+})
+
+test('ipc: a music library hands the renderer a music vocabulary', async () => {
+  const { db, invoke } = harness()
+  const { library } = await musicLibrary(invoke, db, {
+    tree: { [path.join('beatles', 'abbey road', '01.mp3')]: BEATLES(1, 'Come Together') },
+  })
+
+  const type = await invoke('media:type', library.id)
+  assert.deepEqual(type.roles.map(r => r.id), ['albumArtist', 'album', 'track'])
+  assert.equal(type.capabilities.moves, 'file')
+  assert.equal(type.capabilities.renamesFiles, true)
+  assert.equal(type.card.placeholder, '🎵')
+  assert.equal(type.diffLabels.albumArtist, 'artist folder')
+  assert.equal(type.diffLabels.trackTitle, 'track title')
+  assert.equal(type.diffLabels.location, 'the artist or album folder')
+  for (const key of type.diffOrder) {
+    assert.equal(typeof type.diffLabels[key], 'string', `${key} has a label`)
+  }
+
+  const tabs = await invoke('items:filters', library.id)
+  assert.ok(tabs.some(f => f.id === 'various_artists'), 'a music filter is offered')
+  db.close()
+})
+
+test('ipc: a music library and an audiobook one cannot read each other\'s cache', async () => {
+  // The collision this was always going to hit: `abbey road|the beatles` is a
+  // search key in both namespaces, and a flat cache would have handed one
+  // whatever the other had stored.
+  const { db, invoke } = harness()
+  const cacheRepo = require('../src/main/db/repo/cache')
+  cacheRepo.forProvider(db, 'audnexus').setBySearch('Abbey Road', 'The Beatles', {
+    metadata: { asin: 'B000000000', title: 'Abbey Road', authors: ['The Beatles'] },
+  })
+
+  const mb = cacheRepo.forProvider(db, 'musicbrainz')
+  assert.equal(mb.getBySearch('Abbey Road', 'The Beatles'), null, 'a different provider, a different key space')
+
+  await musicLibrary(invoke, db, {
+    tree: { [path.join('beatles', 'abbey road', '01.mp3')]: BEATLES(1, 'Come Together') },
+  })
+  const library = (await invoke('libraries:list')).find(l => l.mediaType === 'music')
+  const stats = await invoke('cache:stats', library.id)
+  assert.ok(stats, 'a music library reports its own provider\'s cache')
+  db.close()
+})
+
 test('ipc: the library\'s layout is what a scan proposes', async () => {
   const { db, invoke } = harness()
   const { byTitle } = await scannedLibrary(invoke, db)

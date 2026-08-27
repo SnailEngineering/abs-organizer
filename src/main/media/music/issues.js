@@ -11,7 +11,13 @@ function computeIssues(item, metadata, diff = null) {
 
   switch (item.classification) {
     case 'unnumbered':
-      issues.push({ code: 'unnumbered', label: "Can't tell which track this is", severity: 'warning' })
+      // Unless the record answered it. A file nothing numbered can still be
+      // placed when the release has exactly one track by that name, and once
+      // it has been, saying "can't tell which track this is" is a lie about an
+      // item that now has a proposal.
+      if (metadata?.track == null) {
+        issues.push({ code: 'unnumbered', label: "Can't tell which track this is", severity: 'warning' })
+      }
       break
     case 'no_album_folder':
       issues.push({ code: 'no_album_folder', label: 'Not inside an album folder', severity: 'warning' })
