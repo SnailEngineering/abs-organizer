@@ -30,6 +30,12 @@ const FILTERS = [
     where: anyIssue(['wrong_year']),
   },
   {
+    id: 'no_folder',
+    label: 'No folder',
+    help: 'A film sitting loose in the library. Fixing one moves files, so it is off until switched on.',
+    where: anyIssue(['no_folder']),
+  },
+  {
     id: 'release_noise',
     label: 'Release junk',
     help: 'The folder is named for the file — resolution, source, codec, release group.',

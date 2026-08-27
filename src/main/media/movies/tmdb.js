@@ -242,6 +242,14 @@ function buildProposal(item, metadata, libraryRoot, options = {}) {
   const pattern = options.pattern || DEFAULT_PATTERN
   const segments = render(pattern, layoutValues(metadata, options), { tokens: TOKENS })
 
+  // A film sitting loose is filed into a folder of its own and renamed to
+  // match it, which is the shape a media server reads. Its extension is kept
+  // exactly — preflight refuses a move that would change one, since renaming
+  // .mkv to .mp4 transcodes nothing.
+  if (item.kind === 'file' && segments.length > 0) {
+    segments.push(`${segments[segments.length - 1]}${path.extname(item.folderName ?? '')}`)
+  }
+
   const proposedPath = [libraryRoot, ...segments].join(path.sep)
   return {
     ...item,

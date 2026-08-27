@@ -514,6 +514,8 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 }
 .config-field select:focus { border-color: var(--primary); outline: none; }
 .config-hint { font-size: 0.72rem; color: var(--text-muted); line-height: 1.45; }
+.config-check { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; cursor: pointer; }
+.config-check input { accent-color: var(--primary); width: 0.95rem; height: 0.95rem; }
 
 /* --- Background enrichment --- */
 .notice-progress {

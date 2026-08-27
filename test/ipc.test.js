@@ -289,7 +289,7 @@ function seedTmdb(db) {
   return cache
 }
 
-async function movieLibrary(invoke, db, { tree, layout } = {}) {
+async function movieLibrary(invoke, db, { tree, layout, options = {} } = {}) {
   seedTmdb(db)
   const root = tempDir('films')
   for (const rel of tree) {
@@ -299,7 +299,8 @@ async function movieLibrary(invoke, db, { tree, layout } = {}) {
   }
 
   const { library } = await invoke('libraries:add', {
-    mediaType: 'movies', rootPath: root, name: 'Films', options: { tmdbApiKey: 'seeded' },
+    mediaType: 'movies', rootPath: root, name: 'Films',
+    options: { tmdbApiKey: 'seeded', ...options },
   })
   if (layout) await invoke('libraries:update', library.id, { layout })
 
@@ -364,6 +365,81 @@ test('ipc: a movie library uses its own layout presets', async () => {
     layout: 'plex-imdb',
   })
   assert.equal(byTitle('Inception').proposedRelativePath, 'Inception (2010) {imdb-tt1375666}')
+  db.close()
+})
+
+test('ipc: a flat library becomes fixable once the setting is switched on', async () => {
+  // Phase 7's "done when", end to end: file renames work, are journalled, and
+  // are undoable. Off by default, because fixing one moves files.
+  const { db, invoke } = harness()
+  const { library, scanId, root, byTitle } = await movieLibrary(invoke, db, {
+    tree: ['Inception.2010.1080p.mkv', 'Inception.2010.1080p.en.srt', 'Inception.2010.1080p.nfo'],
+    options: { foldFlatFiles: true },
+  })
+
+  const film = byTitle('Inception')
+  assert.equal(film.kind, 'file')
+  assert.equal(film.proposedRelativePath, path.join('Inception (2010)', 'Inception (2010).mkv'))
+  assert.ok(film.issues.some(i => i.code === 'no_folder'))
+  assert.deepEqual(film.sidecars, ['Inception.2010.1080p.en.srt', 'Inception.2010.1080p.nfo'])
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  const { results } = await invoke('proposals:execute', {
+    scanId, approved: await invoke('items:approved', scanId),
+  })
+  assert.deepEqual(results.map(r => r.status), ['moved'])
+
+  // The film, its subtitles and its .nfo all went, and all were renamed.
+  assert.deepEqual(fs.readdirSync(path.join(root, 'Inception (2010)')).sort(), [
+    'Inception (2010).en.srt', 'Inception (2010).mkv', 'Inception (2010).nfo',
+  ])
+  assert.deepEqual(fs.readdirSync(root).sort(), ['Inception (2010)', 'moves.log'])
+
+  // And every one of them can be put back.
+  const [batch] = await invoke('history:list', library.id)
+  const undone = await invoke('history:undo', library.id, batch.batchId)
+  assert.deepEqual(undone.map(r => r.status), ['undone'])
+  assert.deepEqual(fs.readdirSync(root).sort(), [
+    'Inception.2010.1080p.en.srt', 'Inception.2010.1080p.mkv', 'Inception.2010.1080p.nfo', 'moves.log',
+  ])
+  db.close()
+})
+
+test('ipc: an audiobook library can never be handed a file operation', async () => {
+  // Phase 7's "provably impossible", at the handler that actually executes.
+  // AudioBookshelf re-identifies moved folders by content hash.
+  const { db, invoke } = harness()
+  const cacheRepo = require('../src/main/db/repo/cache')
+  const root = tempDir('nofiles')
+  fs.mkdirSync(path.join(root, 'Books', 'Warbreaker [B003EZYDBO]'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'Books', 'Warbreaker [B003EZYDBO]', '01.m4b'), 'audio')
+  cacheRepo.forProvider(db, 'audnexus').setById('B003EZYDBO', {
+    metadata: {
+      asin: 'B003EZYDBO', title: 'Warbreaker', authors: ['Brandon Sanderson'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    },
+  })
+
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root })
+  const { scanId } = await invoke('library:scan', library.id)
+  let book = null
+  for (let i = 0; i < 300 && !book?.proposedRelativePath; i++) {
+    await new Promise(r => setTimeout(r, 10))
+    book = (await invoke('items:page', scanId, { filter: 'all' })).items[0]
+  }
+
+  assert.equal(book.kind, 'folder', 'the scan never produced a file item')
+  await invoke('items:approve', scanId, book.path, true)
+
+  // Even claiming otherwise gets nowhere: preflight reads the kind the scan
+  // recorded, not the one the caller sent.
+  const { results } = await invoke('proposals:execute', {
+    scanId,
+    approved: [{ ...book, kind: 'file' }],
+  })
+  assert.deepEqual(results.map(r => r.status), ['moved'])
+  assert.ok(fs.existsSync(path.join(root, 'Brandon Sanderson', 'Warbreaker [B003EZYDBO]', '01.m4b')),
+    'it moved the folder, as a folder')
   db.close()
 })
 

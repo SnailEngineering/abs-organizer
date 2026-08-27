@@ -34,6 +34,10 @@ function isShelved(item) {
 function classify(item) {
   const parsed = parseMovieFolder(item.folderName)
 
+  // A film with no folder of its own. It outranks everything about the name,
+  // because it is the thing that has to change first.
+  if (item.kind === 'file') return 'no_folder'
+
   // Nothing recoverable — the name was all resolution and release group.
   if (!parsed.title) return 'anomaly'
   if (!parsed.year) return 'missing_year'

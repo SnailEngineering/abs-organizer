@@ -290,7 +290,8 @@ test('library state: issues are counted into the pill', () => {
 test('media types: a type\'s declared defaults are what a new library starts with', () => {
   assert.deepEqual(mediaTypes.defaultOptions(mediaTypes.get('audiobooks')), { region: 'us' })
   // A key has no sensible default — an empty one would read as configured.
-  assert.deepEqual(mediaTypes.defaultOptions(mediaTypes.get('movies')), {})
+  // Moving files is off until asked for, which is a default worth stating.
+  assert.deepEqual(mediaTypes.defaultOptions(mediaTypes.get('movies')), { foldFlatFiles: false })
   assert.deepEqual(mediaTypes.defaultOptions(null), {})
 })
 

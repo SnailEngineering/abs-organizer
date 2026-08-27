@@ -393,8 +393,10 @@ function registerHandlers(win, db) {
     progress('scanning', 'Walking library…', 0.05)
     const { items: folders, skipped } = await scanner.scan(libraryPath, {
       detectItem: type.detectItem,
-      // Not every type has something loose to report; the ones that do say so.
+      // Not every type has something loose to report; the ones that do say so,
+      // and some of them answer differently depending on a library's settings.
       strayFiles: type.strayFiles,
+      options,
       onProgress: ({ visited, found }) => {
         progress('scanning', `Walking library — ${found} ${noun(found)} in ${visited} folders…`, 0.05)
       },
@@ -432,7 +434,9 @@ function registerHandlers(win, db) {
           ...session.toRecord(item, { type }),
           name: item.folderName,
           depth: item.depth,
-          kind: type.capabilities.moves,
+          // What this item is, not what the type usually moves: a movie
+          // library is folders except where a film is sitting loose.
+          kind: item.kind ?? type.capabilities.moves,
           classification: item.classification,
           // The scan facts with no column of their own. Which facts those are
           // is the type's business — every one of them will have its own.
@@ -662,6 +666,14 @@ function registerHandlers(win, db) {
     const trusted = {
       items: itemsRepo.listApprovedItems(db, scanId).map(item => session.toItem(libraryPath, item, type)),
     }
+    // What actually gets moved is the record, not the object the renderer sent
+    // over. Preflight refuses anything not in here and anything whose proposal
+    // has moved on, so the two agree on the paths — but the kind, and the
+    // companion files that travel with a loose film, are facts of the scan and
+    // are taken from it. Otherwise a caller could ask for a file operation by
+    // saying so, and get past a guard that had just approved a folder move.
+    const recorded = new Map(trusted.items.map(item => [item.path, item]))
+    const asRecorded = p => recorded.get(p?.path) ?? p
 
     const checks = preflight(approved, trusted, libraryPath, {
       looksLikeItemFolder: type.looksLikeItemFolder,
@@ -669,7 +681,7 @@ function registerHandlers(win, db) {
       // may not; the executor refuses it again.
       capabilities: type.capabilities ?? {},
     })
-    const passing = approved.filter((_, i) => checks[i].ok)
+    const passing = approved.filter((_, i) => checks[i].ok).map(asRecorded)
     const batchId = passing.length > 0 ? executor.planBatch(libraryPath, passing) : null
 
     if (batchId) {
@@ -701,7 +713,7 @@ function registerHandlers(win, db) {
         })
         continue
       }
-      results.push(await executor.move(proposal, libraryPath, batchId, type.capabilities ?? {}))
+      results.push(await executor.move(asRecorded(proposal), libraryPath, batchId, type.capabilities ?? {}))
     }
 
     // Walk the scan forward to match the disk: a moved book gets its new path

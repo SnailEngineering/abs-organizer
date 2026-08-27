@@ -7,6 +7,26 @@ import React from 'react'
 
 export function SettingsField({ field, value, onChange }) {
   const id = `field-${field.id}`
+
+  // A switch reads the other way round: the label belongs beside the box, not
+  // above it, and there is nothing to type.
+  if (field.type === 'checkbox') {
+    return (
+      <div className="config-row">
+        <label className="config-check" htmlFor={id}>
+          <input
+            id={id}
+            type="checkbox"
+            checked={value ?? field.default ?? false}
+            onChange={e => onChange(field.id, e.target.checked)}
+          />
+          <span>{field.label}</span>
+        </label>
+        {field.help && <p className="config-hint">{field.help}</p>}
+      </div>
+    )
+  }
+
   return (
     <div className="config-row">
       <label className="config-field" htmlFor={id}>

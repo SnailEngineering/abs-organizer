@@ -16,6 +16,9 @@ function computeIssues(item, metadata, diff = null) {
     case 'edition_in_title':
       issues.push({ code: 'edition_in_title', label: 'Edition written into the title', severity: 'info' })
       break
+    case 'no_folder':
+      issues.push({ code: 'no_folder', label: 'Not in a folder of its own', severity: 'warning' })
+      break
     case 'duplicate':
       issues.push({ code: 'duplicate', label: 'Duplicate entry', severity: 'error' })
       break
@@ -69,7 +72,7 @@ function computeIssues(item, metadata, diff = null) {
     // Unless something above did catch it: an edition in the title and an
     // unreadable name are both renames with a reason already given, and saying
     // it twice tells the user nothing new.
-    if (diff.name && !has('edition_in_title') && !has('anomaly')) {
+    if (diff.name && !has('edition_in_title') && !has('anomaly') && !has('no_folder')) {
       issues.push({ code: 'release_noise', label: 'Release junk in the folder name', severity: 'warning' })
     }
   }

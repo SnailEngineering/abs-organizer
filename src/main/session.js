@@ -302,6 +302,10 @@ function toItem(root, item, type = null) {
   const out = {
     path: absolute,
     relativePath: item.relPath,
+    // Folder or file. Which checks preflight applies and which executor path
+    // runs both turn on this, so it travels with the item rather than being
+    // inferred from the type.
+    kind: item.kind ?? 'folder',
     depth: item.depth,
     segments: item.relPath.split(path.sep),
     folderName: item.name,
@@ -325,6 +329,11 @@ function toItem(root, item, type = null) {
   if (item.extra?.multiDisc) {
     out.multiDisc = true
     out.discCount = item.extra.discCount ?? null
+  }
+  // The rest of what the type kept in `extra` — a film's companion files, the
+  // shelf it was found on — carried through under the names it stored them by.
+  for (const [key, value] of Object.entries(item.extra ?? {})) {
+    if (!(key in out)) out[key] = value
   }
   return out
 }

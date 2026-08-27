@@ -35,6 +35,13 @@ const movies = {
       credential: true,
       help: 'TMDB answers nothing without one. A key is free from themoviedb.org.',
     },
+    {
+      id: 'foldFlatFiles',
+      label: 'File loose films into folders of their own',
+      type: 'checkbox',
+      default: false,
+      help: 'Off, a film sitting loose in the library is reported and left alone. On, it is offered a folder named after it — the one thing here that moves files rather than folders, subtitles and artwork included.',
+    },
   ],
 
   // One role: a film belongs directly under the library root. Anything above
@@ -99,6 +106,9 @@ const movies = {
   extraFor: item => ({
     ...(item.shelved ? { shelved: true } : {}),
     ...(item.discRip ? { discRip: true } : {}),
+    // The files that travel with a loose film. Kept so an item rebuilt from
+    // its row moves the same set the scan found beside it.
+    ...(item.sidecars?.length ? { sidecars: item.sidecars } : {}),
   }),
 
   classifyAll: classifier.classifyAll,
