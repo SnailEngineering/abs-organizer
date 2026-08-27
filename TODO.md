@@ -310,9 +310,11 @@ left behind that the rest of the plan depends on is noted here or in the appendi
         `.ico` and Linux sizes from it
   - [ ] Reuse the spiral as the in-app brand mark, replacing the inline SVG snail lifted from
         `design-sprint/home-screen.js`
-- [ ] **Rename the GitHub repo** `abs-organizer` → `snail-wrangler` (deferred here from Phase 0),
+- [x] **Rename the GitHub repo** `abs-organizer` → `snail-wrangler` (deferred here from Phase 0),
       then update `homepage`, `repository` and the `User-Agent` URL in `src/main/http.js`, and
-      `git remote set-url origin` locally
+      `git remote set-url origin` locally. The `abs-organizer` references that remain are the
+      *userData* ones — `LEGACY_DIR_NAMES` in `user-data-migration.js` and its tests — and they name
+      a directory on disk that is still called that. They must not be renamed with the repo
 - [ ] DMG background for the new name
 - [ ] README rewrite: what it does, the four types, the safety model, how undo works
 - [ ] First-run experience: no libraries, clear next step

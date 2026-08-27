@@ -413,5 +413,5 @@ launch. It copies; it never moves or deletes.
 
 ## Repo
 
-https://github.com/SnailEngineering/abs-organizer
+https://github.com/SnailEngineering/snail-wrangler
 License: MIT

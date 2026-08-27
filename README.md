@@ -72,8 +72,8 @@ This tool moves folders inside a library you care about, so:
 ## Running it
 
 ```
-git clone https://github.com/SnailEngineering/abs-organizer
-cd abs-organizer
+git clone https://github.com/SnailEngineering/snail-wrangler
+cd snail-wrangler
 npm install
 npm start
 ```
