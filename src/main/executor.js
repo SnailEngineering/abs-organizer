@@ -1,10 +1,18 @@
 const fs = require('fs')
 const path = require('path')
 const { isInsideRoot } = require('./paths')
+const { fileMoves } = require('./sidecars')
 
 // moves.log is an append-only event journal, one JSON object per line:
 //   { event: 'planned'|'moved'|'failed'|'skipped'|'undone',
-//     batchId, from, to, timestamp, reason?, reverses? }
+//     batchId, from, to, timestamp, kind?, group?, reason?, reverses? }
+//
+// `kind` is 'folder' or 'file'. Entries written before file moves existed have
+// none and read as 'folder', which is what they all were.
+//
+// `group` ties the several renames one file item implies — the video and its
+// subtitles, its .nfo, its artwork — into one operation, so undo reverses the
+// set rather than half of it. Folder moves have no group and stand alone.
 //
 // Every move is announced as `planned` before the batch runs and settled with
 // a second event afterwards, so a crash mid-batch still leaves an accurate
@@ -73,6 +81,10 @@ function readLog(libraryPath) {
       from: e.from,
       to: e.to ?? prev?.to ?? null,
       status,
+      // A journal written before file moves existed says nothing about kind,
+      // and everything in it was a folder.
+      kind: e.kind ?? prev?.kind ?? 'folder',
+      group: e.group ?? prev?.group,
       timestamp: e.timestamp,
       plannedAt: prev?.plannedAt ?? (status === 'planned' ? e.timestamp : undefined),
       reason: e.reason,
@@ -97,13 +109,27 @@ function newBatchId() {
 function planBatch(libraryPath, proposals) {
   const batchId = newBatchId()
   const timestamp = new Date().toISOString()
-  appendEvents(libraryPath, proposals.map(p => ({
-    event: 'planned',
-    batchId,
-    from: p.path,
-    to: p.proposedPath ?? null,
-    timestamp,
-  })))
+  const events = []
+  for (const p of proposals) {
+    // A file item announces every rename it implies, not just the video's, so
+    // a crash between planning and moving still leaves a record naming each
+    // file that was about to be touched.
+    const moves = p.kind === 'file'
+      ? fileMoves({ from: p.path, to: p.proposedPath ?? null, sidecars: p.sidecars })
+      : [{ from: p.path, to: p.proposedPath ?? null }]
+    for (const m of moves) {
+      events.push({
+        event: 'planned',
+        batchId,
+        from: m.from,
+        to: m.to,
+        kind: p.kind === 'file' ? 'file' : 'folder',
+        ...(p.kind === 'file' ? { group: p.path } : {}),
+        timestamp,
+      })
+    }
+  }
+  appendEvents(libraryPath, events)
   return batchId
 }
 
@@ -116,7 +142,7 @@ async function moveFolder(proposal, libraryPath, batchId) {
   const { path: from, proposedPath: to } = proposal
 
   if (!to || from === to) {
-    record(libraryPath, batchId, { event: 'skipped', from, to, reason: 'no change' })
+    record(libraryPath, batchId, { event: 'skipped', from, to, kind: 'folder', reason: 'no change' })
     return { from, to, status: 'skipped', reason: 'no change' }
   }
 
@@ -124,17 +150,17 @@ async function moveFolder(proposal, libraryPath, batchId) {
     fs.mkdirSync(path.dirname(to), { recursive: true })
 
     if (fs.existsSync(to)) {
-      record(libraryPath, batchId, { event: 'failed', from, to, reason: 'destination already exists' })
+      record(libraryPath, batchId, { event: 'failed', from, to, kind: 'folder', reason: 'destination already exists' })
       return { from, to, status: 'error', reason: 'destination already exists' }
     }
 
     fs.renameSync(from, to)
     pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
 
-    record(libraryPath, batchId, { event: 'moved', from, to })
+    record(libraryPath, batchId, { event: 'moved', from, to, kind: 'folder' })
     return { from, to, status: 'moved', timestamp: new Date().toISOString() }
   } catch (err) {
-    record(libraryPath, batchId, { event: 'failed', from, to, reason: err.message })
+    record(libraryPath, batchId, { event: 'failed', from, to, kind: 'folder', reason: err.message })
     return { from, to, status: 'error', reason: err.message }
   }
 }
@@ -159,4 +185,65 @@ function pruneEmptyAncestors(dir, libraryPath, levels) {
   }
 }
 
-module.exports = { moveFolder, planBatch, readLog, readRaw, appendEvents, moveLogPath }
+// The second of the two places `capabilities.renamesFiles` is enforced.
+// Preflight is the first and rejects a file move long before here; this exists
+// so that no path into the executor — a stale renderer, a future caller, a bug
+// in the dispatch above — can rename a file for a media type that has not
+// declared it. Audiobooks never will: AudioBookshelf re-identifies moved
+// folders by content hash, and renaming what is inside one breaks that.
+const REFUSED = 'this media type does not rename files'
+
+async function moveFile(proposal, libraryPath, batchId, { renamesFiles = false } = {}) {
+  const { path: from, proposedPath: to } = proposal
+
+  if (!renamesFiles) {
+    record(libraryPath, batchId, { event: 'failed', from, to, kind: 'file', reason: REFUSED })
+    return { from, to, status: 'error', reason: REFUSED }
+  }
+
+  if (!to || from === to) {
+    record(libraryPath, batchId, { event: 'skipped', from, to, kind: 'file', reason: 'no change' })
+    return { from, to, status: 'skipped', reason: 'no change' }
+  }
+
+  const moves = fileMoves({ from, to, sidecars: proposal.sidecars })
+  const done = []
+
+  try {
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    for (const move of moves) {
+      // Checked again here rather than trusted from preflight: a sidecar's
+      // destination can be taken by the file moved a line earlier.
+      if (fs.existsSync(move.to)) throw new Error(`destination already exists: ${path.basename(move.to)}`)
+      fs.renameSync(move.from, move.to)
+      done.push(move)
+    }
+  } catch (err) {
+    // Put back whatever landed. A film renamed without its subtitles is worse
+    // than one left alone: the server matched them by name and no longer can.
+    for (const move of done.reverse()) {
+      try { fs.renameSync(move.to, move.from) } catch { /* best effort */ }
+    }
+    record(libraryPath, batchId, { event: 'failed', from, to, kind: 'file', group: from, reason: err.message })
+    return { from, to, status: 'error', reason: err.message }
+  }
+
+  const timestamp = new Date().toISOString()
+  appendEvents(libraryPath, done.reverse().map(move => ({
+    event: 'moved', batchId, from: move.from, to: move.to, kind: 'file', group: from, timestamp,
+  })))
+  pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
+
+  return { from, to, status: 'moved', timestamp, files: moves }
+}
+
+// One entry point, so the caller does not choose which guard applies.
+function move(proposal, libraryPath, batchId, capabilities = {}) {
+  return proposal?.kind === 'file'
+    ? moveFile(proposal, libraryPath, batchId, capabilities)
+    : moveFolder(proposal, libraryPath, batchId)
+}
+
+module.exports = {
+  move, moveFolder, moveFile, planBatch, readLog, readRaw, appendEvents, moveLogPath, REFUSED,
+}
