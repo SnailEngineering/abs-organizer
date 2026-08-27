@@ -4,8 +4,8 @@ A cross-platform Electron + Node.js tool for tidying self-hosted media libraries
 a library, fetches metadata from the relevant provider, and shows every proposed folder move — cover
 art, current path, proposed path — before anything is touched on disk.
 
-Formerly `abs-organizer`, which did this for AudioBookshelf libraries only. The audiobook pipeline
-is the one that ships today; Movies, TV and Music are being built on the same machinery.
+Formerly `abs-organizer`, which did this for AudioBookshelf libraries only. All four media types
+ship today, built on the same machinery.
 
 `TODO.md` is the plan of record for that build-out. Read it before starting work; it is sequenced
 deliberately and the phase order carries real dependencies.
@@ -16,7 +16,9 @@ deliberately and the phase order carries real dependencies.
   Node 24.18.1, which has `node:sqlite` with FTS5 and json1 built in — no native modules, so
   `git clone && npm install && npm start` is all it takes
 - **Frontend**: React (in the renderer process)
-- **File ops**: Node `fs` — folder moves only; file renames arrive later as a per-media-type capability
+- **Tags**: `music-metadata` (pure JS, ESM-only — the CJS main process pulls it in with a dynamic
+  `import()`), so clone-and-run stays true
+- **File ops**: Node `fs` — folder moves, plus file renames for the types that declare the capability
 - **Package manager**: npm
 - **Entry point**: `npm start`
 - **Tests**: `npm test` (`node --test`)
@@ -26,9 +28,9 @@ deliberately and the phase order carries real dependencies.
 | Type | Provider | Status |
 |---|---|---|
 | Audiobooks | [Audnexus](https://api.audnex.us) (the API AudioBookshelf uses internally) | shipping |
-| Movies | TMDB | shipping (the only type that renames files) |
+| Movies | TMDB | shipping (renames a film loose in a flat library) |
 | TV | TMDB TV (its own cache namespace) | shipping (episodes are files) |
-| Music | file tags + MusicBrainz | planned |
+| Music | file tags first, then MusicBrainz | shipping (tracks are files) |
 
 Each type owns its own folder-name parsing, provider client, classifications and layout templates.
 The scanner, diff, preflight, executor, move journal and undo are shared and media-agnostic.
@@ -241,7 +243,8 @@ No API key required. Rate-limit politely (1 req/s is fine).
   preflight refuses a file operation from a type that has not declared it, and the executor refuses
   it again, so no path in can get past both. **Audiobooks will never declare it**, and two tests
   pin that: one at preflight, one that walks a whole audiobook scan and shows it produces no file
-  item even when the caller claims otherwise. Movies declares it, for one purpose only (below)
+  item even when the caller claims otherwise. Movies declares it for one purpose only (below); TV
+  and Music declare it because their items *are* files
 - **Dry run first** — always show the full proposed change list before any fs operation
 - **Removing a library never touches disk** — it forgets the library and its scans. `moves.log`
   stays next to the library, so past moves survive the removal and can still be undone
@@ -280,10 +283,66 @@ side effect, and the executor prunes the emptied ones. Rules:
 - **`parent_item_id` is unused.** The hierarchy is the path roles; show and season rows would be
   items that never move
 
+## Music: target directory structure
+
+```
+Album Artist/
+  1969 - Album Name/
+    01 - Track Title.flac
+    2-04 - Track Title.flac            ← a record with more than one disc
+  Various Artists/
+    1997 - Compilation [Deluxe]/
+```
+
+A **track is a file**, as an episode is. The artist and album folders are path roles and a track's
+own move corrects them; the executor prunes the ones it empties. A multi-disc set's `CD2` folder is
+deliberately *not* a role — both media servers read "2-04" out of one album folder, so the disc
+travels in the file name and the disc folder is flattened away by the move.
+
+What makes this type different from every other one here is **where the truth lives**. An audiobook
+folder's name is the only signal there is. A track carries its artist, album, number and title
+inside the file, written there once by whatever ripped the disc and untouched by the twenty years of
+copying between drives that mangled the path. So:
+
+- **Tags first, the provider second.** A track that knows its album, its artist, its number and its
+  title needs nothing from anybody — and that is the only reason a library of eighteen thousand
+  tracks ever finishes, since one request a second would be five hours
+- **Tags are read during the scan**, not after it. `classifyAll` is awaited and reports progress for
+  exactly this reason; eight reads are in flight at a time (`src/main/pool.js`), which is
+  deliberately *not* the global `concurrency` setting — that one is about a provider's rate limit
+  and is quite properly 1
+- **Classification is an album-level question wearing a track's clothes.** Whether a record is a
+  compilation, a box set or a live album is invisible in one track and obvious in twenty of them
+  agreeing or disagreeing about who they are by, so tracks are grouped by the folder they share
+  before any of them is labelled. That grouping is also what makes one lookup do for a whole record
+- **Nothing is guessed that would file a track as another track.** A number is believed wherever
+  there is one; a title is only used to find a track when nothing numbered it at all, and then only
+  against a record already identified
+- **`neverBulk`** — `untagged` and `box_set`. An untagged track is placed from its path alone, and a
+  box set's disc folders are a shape somebody chose on purpose
+
+Classifications: `clean`, `unnumbered`, `no_album_folder`, `untagged`, `box_set`, `multi_disc`,
+`various_artists`, `live`, `remaster`.
+
+## MusicBrainz API
+
+Base URL: `https://musicbrainz.org/ws/2`, no key — but a **contactable `User-Agent` is required by
+their policy** and `src/main/http.js` sends one. Rate-limited to one request a second; exceeding it
+gets a client blocked.
+
+- `GET /release/?query=release:"…" AND artist:"…"&fmt=json` — the search. The query is Lucene, so a
+  quote inside an album name is escaped before it can end a term and turn the rest into syntax
+- `GET /release/{mbid}?inc=recordings+artist-credits+release-groups` — the track list, which a
+  search result does not carry. Resolved once per record and cached, so a hundred-track box set is
+  one search and one lookup rather than two hundred of either
+- A MusicBrainz release id written into the file by Picard skips the search entirely
+- Cover art comes from `https://coverartarchive.org/release/{mbid}/front-250`, which is derivable
+  from the id and costs no request
+
 ## File operations
 
-Almost everything this app does is a folder move. The exception is a film sitting loose in a movie
-library, which cannot be filed without moving a *file*.
+Whether an item is a folder or a file is the media type's answer. An audiobook and a film are
+folders; an episode and a track are files, and moving one renames it.
 
 - **Opt-in per library.** `foldFlatFiles` on a movie library is off by default. Off, a loose film is
   reported in the scan's skipped list and left alone; on, it becomes an item with `kind: 'file'`,
@@ -313,6 +372,13 @@ One SQLite database, `snail-wrangler.db`, in `app.getPath('userData')`, opened o
 process. The renderer never sees it and talks over IPC. `src/main/db/index.js` is the only place
 `node:sqlite` is spoken to directly; `db/migrations/` holds the schema, versioned with
 `PRAGMA user_version`; `db/repo/*` is one module per table group.
+
+A stored `diff` holds its flags and **not** both sides of its own comparison. `diffLocation` hands
+back `current` and `proposed` in full because the issue rules read them to word an issue ("No year
+in the folder name" rather than "Wrong year"); that happens once, as the diff is made, and nothing
+reads them back — the review screen renders from the two paths and a rebuild makes a fresh diff.
+Kept, they were the largest thing in the database: 14 MB on an 18,000-track library. `storedDiff`
+in `src/main/structure.js` is where that is decided, for every type at once.
 
 Paths are stored relative to `library.root_path`, so remounting the NAS elsewhere does not
 invalidate a scan. `src/main/session.js` answers "which library, which scan" and translates a row

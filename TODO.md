@@ -4,8 +4,9 @@ Expanding `abs-organizer` from a single-purpose AudioBookshelf tool into **Snail
 multi-library media organizer covering Audiobooks, Movies, TV shows and Music.
 
 Everything below is a checklist. Phases are ordered so each one ships something that works and
-leaves the 147-test suite green. Read the **Decisions** and **Why a database** sections first —
-they are the load-bearing choices the rest of the plan assumes.
+leaves the test suite green — 147 when this was written, 574 by the end of Phase 9. Read the
+**Decisions** and **Why a database** sections first — they are the load-bearing choices the rest of
+the plan assumes.
 
 ---
 
@@ -248,23 +249,52 @@ left behind that the rest of the plan depends on is noted here or in the appendi
 
 
 
----
+- **Phase 9 — Music.** The last type, and the one that inverts what the other three are built on.
+  An audiobook folder's name is the only signal there is; a track carries its artist, album, number
+  and title *inside the file*, written once by whatever ripped the disc and untouched by the twenty
+  years of copying between drives that mangled the path. So the tags are read during the scan and
+  MusicBrainz is asked only about what they leave unsaid — which is also the only way a library of
+  eighteen thousand tracks ever finishes, since one request a second would be five hours.
+  `music-metadata` is ESM-only and this process is CommonJS, so it arrives through a dynamic
+  import, resolved once. Six edge cases are classifications of their own: Various Artists,
+  compilations, multi-disc sets, box sets, live albums and remasters — each an *album*-level
+  question wearing a track's clothes, which is why tracks are grouped by the folder they share
+  before any of them is labelled.
 
-## Phase 9 — Music
+  Three deviations from the plan as written:
 
-*Last, because it's the hardest: two identification sources and the worst edge cases.*
+  - **The track is the item, not the album folder.** The plan predates Phase 8, which showed that
+    this app expresses a hierarchy by letting the leaf's move correct the containers above it. The
+    plan's own template is a *track* path, and its performance target is 18,000 **items** — which
+    is tracks, not the 1,200 albums they sit in. So a track is a file, exactly as an episode is;
+    the artist and album folders are corrected by each track's own move and the emptied ones
+    pruned. `parent_item_id` therefore stays unused, as it has since Phase 8.
+  - **A multi-disc set's disc folder is not a path role.** Both media servers read "2-04" from one
+    album folder, so the disc travels in the file name and the disc folder is flattened away by the
+    move. Three roles, not four.
+  - **The declared pattern is `{{disc}-}{track:02}{ - {title}}`**, not `{disc?}{track:02} - {title}`.
+    `{disc?}` drops its whole *segment* when empty, and here the segment is the filename — a
+    single-disc album would have proposed no name at all. Writing the punctuation inside the braces
+    is the same rule `{position:02 - }` needed in Phase 5, and it also stops a track nothing knows
+    the name of being called "03 - ".
 
-- [ ] Tag reading via `music-metadata` (pure JS, no native build — keeps clone-and-run true).
-      Note it is **ESM-only**, so the CJS main process needs a dynamic `import()`
-- [ ] Two-stage identification: **tags first, MusicBrainz second.** Tags are usually more reliable
-      than the path, which inverts the audiobook assumption that the folder name is the only signal
-- [ ] MusicBrainz provider: contactable `User-Agent` (required by their policy), 1 req/s, cached
-      under provider `musicbrainz`
-- [ ] Edge cases, each its own classification: Various Artists, compilations, multi-disc sets,
-      remasters, live albums, box sets
-- [ ] Album folder is the move unit; track renaming rides on Phase 7
-- [ ] Templates: `{albumArtist}/{year} - {album}/{disc?}{track:02} - {title}`
-- [ ] Performance pass at 18,000+ items: scan progress, paged rendering, tag-read concurrency
+  Two things this turned up in the core, both fixed there:
+
+  - **An item rebuilt from its row lost what the scan worked out.** `toItem` read a type's fields
+    off the name and would not let `extra` overwrite any of them, so an episode called `03.mkv` —
+    whose season comes from the `Season 02` folder holding it — came back with no season and no
+    episode number, and the edit drawer re-proposed it into a season it had never been in. `extra`
+    now fills in what the name left unsaid; the core's own fields stay untouchable either way,
+    because `kind` decides which preflight guard applies.
+  - **The diff stored both sides of its own comparison.** The issue rules read `current` and
+    `proposed` once, in the same breath as the diff is made, and nothing ever reads them back —
+    but they were being written to the database, each holding its contents twice. On an
+    18,000-track library that was 14.1 MB of the largest column in the schema.
+
+  Measured on a generated 18,000-track library, 900 albums under 300 artists, all fully tagged:
+  scan 2.1 s, enrichment 0.5 s, counts 32 ms, page 1–3 ms, duplicates 75 ms, search 44 ms, home
+  card 3 ms. Nothing needed making faster. What needed fixing was the size on disk — 43.3 MB for
+  one scan, and a library keeps three — which the two changes above brought to 25.0 MB.
 
 ---
 
@@ -415,7 +445,8 @@ Two columns were added during Phase 1, both to keep behaviour identical rather t
   re-sorted them alphabetically on read.
 
 Deferred to a later migration: an FTS5 `item_fts` table for search. Phase 2's `LIKE`-based query is
-enough until a music library makes it slow.
+enough until a music library makes it slow — and Phase 9 measured it at 44 ms over 18,000 tracks,
+so that is still not the case.
 
 ---
 
