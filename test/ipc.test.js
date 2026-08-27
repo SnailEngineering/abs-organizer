@@ -141,23 +141,28 @@ test('ipc: a library added from the flow comes back as a card', async () => {
   db.close()
 })
 
-test('ipc: the types with no phase behind them come back as coming soon', async () => {
+test('ipc: every media type the add flow offers can actually scan', async () => {
   const { db, invoke } = harness()
   const types = await invoke('media:types')
-  assert.deepEqual(types.filter(t => t.status !== 'ready').map(t => t.id), ['music'])
+  assert.deepEqual(types.map(t => t.id), ['audiobooks', 'movies', 'tv', 'music'])
+  assert.deepEqual(types.filter(t => t.status !== 'ready').map(t => t.id), [])
   db.close()
 })
 
 // --- guards ---------------------------------------------------------------
 
-test('ipc: a media type with no scanner behind it cannot be scanned', async () => {
-  // The home screen offers no Scan button for these; this is the guard behind
-  // that, so a stale renderer cannot start something that does not exist.
+test('ipc: a library of a type this build has never heard of cannot be scanned', async () => {
+  // Every type in the registry ships now, so the way to reach this guard is a
+  // library row written by another build — or a hand-edited database. It is
+  // refused up front rather than crashing partway through a walk.
   const { db, invoke } = harness()
-  const root = tempDir('music')
-  const { library } = await invoke('libraries:add', { mediaType: 'music', rootPath: root })
+  const root = tempDir('vhs')
+  const librariesRepo = require('../src/main/db/repo/libraries')
+  const library = librariesRepo.ensure(db, {
+    mediaType: 'vhs', name: 'Tapes', rootPath: root, options: {},
+  })
 
-  await assert.rejects(() => invoke('library:scan', library.id), /aren't supported yet/)
+  await assert.rejects(() => invoke('library:scan', library.id), /unknown media type/)
   db.close()
 })
 

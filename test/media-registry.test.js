@@ -66,9 +66,8 @@ test('media types: only the types that need file renaming declare it', () => {
   // the whole of the permission.
   assert.equal(mediaTypes.get('movies').capabilities.renamesFiles, true, 'a loose film is a file')
   assert.equal(mediaTypes.get('tv').capabilities.renamesFiles, true, 'an episode *is* a file')
-  for (const id of ['audiobooks', 'music']) {
-    assert.equal(mediaTypes.get(id).capabilities.renamesFiles, false, `${id} does not, yet or ever`)
-  }
+  assert.equal(mediaTypes.get('music').capabilities.renamesFiles, true, 'a track *is* a file')
+  assert.equal(mediaTypes.get('audiobooks').capabilities.renamesFiles, false, 'audiobooks does not, ever')
 })
 
 test('media types: audiobooks will never declare file renaming', () => {
@@ -224,26 +223,29 @@ test('media types: anything that is not a preset id is the pattern itself', () =
   assert.equal(mediaTypes.presetFor(type, own), null, 'no preset is highlighted for a custom pattern')
 })
 
-test('media types: a type with no layouts yet resolves to nothing rather than guessing', () => {
-  assert.equal(mediaTypes.patternFor(mediaTypes.get('music'), null), null)
+test('media types: a type with no layouts resolves to nothing rather than guessing', () => {
+  // Every type in the registry offers layouts now. This is the guard for the
+  // next one, before its phase lands.
+  assert.equal(mediaTypes.patternFor({ id: 'vhs', templates: [] }, null), null)
+  assert.equal(mediaTypes.patternFor(null, null), null)
 })
 
-test('media types: a type that cannot scan is refused, not called half-implemented', () => {
-  assert.equal(mediaTypes.ready('audiobooks').id, 'audiobooks')
-  assert.equal(mediaTypes.ready('tv').id, 'tv')
-  assert.throws(() => mediaTypes.ready('music'), /aren't supported yet/)
+test('media types: a type the registry has never heard of is refused by name', () => {
+  // A library row written by a newer build, or a hand-edited database. It is
+  // refused here rather than crashing halfway through a scan.
   assert.throws(() => mediaTypes.ready('vhs'), /unknown media type/)
-})
-
-test('media types: everything but music ships', () => {
-  for (const id of ['audiobooks', 'movies', 'tv']) {
-    assert.equal(mediaTypes.isReady(id), true, `${id} can scan`)
-  }
-  for (const id of ['music']) {
-    assert.equal(mediaTypes.isReady(id), false, `${id} is not scannable yet`)
-  }
   assert.equal(mediaTypes.isReady('vhs'), false, 'an unknown type is never ready')
   assert.equal(mediaTypes.get('vhs'), null)
+})
+
+test('media types: every type in the registry ships', () => {
+  // Music was the last one. `ready()` still refuses a type whose phase has not
+  // landed — that is the guard the next media type is added behind — but there
+  // is no longer one in the registry to point it at.
+  for (const type of mediaTypes.list()) {
+    assert.equal(mediaTypes.isReady(type.id), true, `${type.id} can scan`)
+    assert.equal(mediaTypes.ready(type.id).id, type.id)
+  }
 })
 
 test('media types: a missing provider key is what "not configured" means', () => {
@@ -260,10 +262,12 @@ const audiobooks = () => mediaTypes.get('audiobooks')
 const state = over => mediaTypes.libraryState({ type: audiobooks(), library: { options: {} }, ...over })
 
 test('library state: a type the app cannot organise outranks everything else', () => {
-  // Even with a perfectly good scan behind it, a Music library has nothing to
-  // offer yet — saying "clean" would be a lie about work that never ran.
+  // Even with a perfectly good scan behind it, a library of a type with no
+  // phase behind it has nothing to offer — saying "clean" would be a lie about
+  // work that never ran. Every type in the registry ships today, so this is
+  // pinned against the shape rather than against a particular one.
   const s = mediaTypes.libraryState({
-    type: mediaTypes.get('music'),
+    type: { id: 'vhs', label: 'VHS', status: 'coming-soon' },
     library: { options: {} },
     scan: { status: 'done' },
     issues: 0,
