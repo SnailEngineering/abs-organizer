@@ -1,5 +1,3 @@
-const path = require('path')
-
 // A film's subtitles, `.nfo`, artwork and chapter files share its name and
 // differ only in what follows it:
 //
@@ -16,12 +14,27 @@ const path = require('path')
 //
 // Nothing here knows what a subtitle is. Which files belong to an item is the
 // media type's answer, given as names; this is the rule for what they are
-// called afterwards, shared so that preflight, the executor, undo and the
-// review screen cannot disagree about it.
+// called afterwards. Shared between the main process and the renderer so that
+// preflight, the executor, undo and the review screen cannot disagree about
+// which files a move touches or what they end up called.
 
-function stemOf(name) {
-  const ext = path.extname(name)
-  return ext ? name.slice(0, -ext.length) : name
+export // Path handling, without `node:path`. This module is shared with the renderer,
+// which is sandboxed and has no Node builtins — and the same rule has to apply
+// on both sides or the review screen would promise a rename the executor does
+// not perform. The separator is taken from the input rather than from the
+// platform, so an absolute Windows path comes back with backslashes and a
+// library-relative one comes back as it went in.
+const lastSep = p => Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))
+const dirOf = p => (lastSep(p) < 0 ? '' : p.slice(0, lastSep(p)))
+const baseOf = p => (lastSep(p) < 0 ? p : p.slice(lastSep(p) + 1))
+const sepOf = p => (p.includes('\\') && !p.includes('/') ? '\\' : '/')
+const joinIn = (dir, name, sep) => (dir ? `${dir}${sep}${name}` : name)
+
+// The name without its extension. A leading dot is part of the name, not an
+// extension, so ".nfo" is its own stem.
+export function stemOf(name) {
+  const dot = String(name ?? '').lastIndexOf('.')
+  return dot > 0 ? name.slice(0, dot) : String(name ?? '')
 }
 
 // Every rename one file item implies, the primary first.
@@ -30,20 +43,20 @@ function stemOf(name) {
 // primary, each beginning with its stem. One that does not is left alone
 // rather than guessed at: renaming a file we cannot account for is worse than
 // leaving it where it is.
-function fileMoves({ from, to, sidecars = [] }) {
+export function fileMoves({ from, to, sidecars = [] }) {
   if (!from || !to) return from ? [{ from, to }] : []
 
-  const fromDir = path.dirname(from)
-  const toDir = path.dirname(to)
-  const fromStem = stemOf(path.basename(from))
-  const toStem = stemOf(path.basename(to))
+  const fromDir = dirOf(from)
+  const toDir = dirOf(to)
+  const fromStem = stemOf(baseOf(from))
+  const toStem = stemOf(baseOf(to))
 
   const moves = [{ from, to }]
   for (const name of sidecars) {
     if (!name || !fromStem || !name.startsWith(fromStem)) continue
     moves.push({
-      from: path.join(fromDir, name),
-      to: path.join(toDir, `${toStem}${name.slice(fromStem.length)}`),
+      from: joinIn(fromDir, name, sepOf(from)),
+      to: joinIn(toDir, `${toStem}${name.slice(fromStem.length)}`, sepOf(to)),
     })
   }
   return moves
@@ -52,7 +65,7 @@ function fileMoves({ from, to, sidecars = [] }) {
 // The files beside `primary` that belong to it: same directory, same stem, and
 // not the primary itself. Handed the directory entries the scanner already
 // read, so this costs no extra syscall.
-function sidecarsFor(primaryName, entries) {
+export function sidecarsFor(primaryName, entries) {
   const stem = stemOf(primaryName)
   if (!stem) return []
   return entries
@@ -60,5 +73,3 @@ function sidecarsFor(primaryName, entries) {
     .map(e => e.name)
     .sort()
 }
-
-module.exports = { fileMoves, sidecarsFor, stemOf }

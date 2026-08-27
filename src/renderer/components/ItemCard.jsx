@@ -1,8 +1,13 @@
 import React from 'react'
 import PathDiff from './PathDiff'
 import { valueAt } from '../../shared/fields.mjs'
+import { fileMoves } from '../../shared/sidecars.mjs'
 
 const SEVERITY_CLASS = { error: 'sev-error', warning: 'sev-warning', info: 'sev-info' }
+
+// Paths here are library-relative and shown by name only; the folder they sit
+// in is what PathDiff above them is already saying.
+const basename = p => String(p ?? '').split(/[\\/]/).pop()
 
 // What each component of a path difference means in plain words, so the card
 // says why a move is being proposed rather than leaving the user to compare two
@@ -29,6 +34,14 @@ export default function ItemCard({
   const pill = valueAt(metadata, card.pill)
   const pillDetail = valueAt(metadata, card.pillDetail?.field)
   const byline = valueAt(metadata, card.byline)
+
+  // An item that is a file moves more than itself: its subtitles, its .nfo,
+  // its artwork all travel with it and are renamed to match. Approving is
+  // still one decision about the item — these rows say what that decision
+  // actually touches, because it is more than the line above them shows.
+  const files = item.kind === 'file'
+    ? fileMoves({ from: item.relativePath, to: item.proposedRelativePath, sidecars: item.sidecars })
+    : []
   const hasIssues = issues?.length > 0
   const canFix = fixable ?? (item.changed && !!item.proposedPath)
   const standDown = duplicate && !duplicate.isKeeper
@@ -86,6 +99,22 @@ export default function ItemCard({
           to={canFix ? item.proposedRelativePath : null}
           summary={canFix ? describeDiff(diff, type) : null}
         />
+
+        {files.length > 1 && (
+          <div className="item-files">
+            <span className="item-files-label">
+              {canFix ? `Moves ${files.length} files together` : `${files.length} files`}
+            </span>
+            {files.map(file => (
+              <div className="item-file" key={file.from}>
+                <code className="item-file-from">{basename(file.from)}</code>
+                {canFix && file.to && basename(file.to) !== basename(file.from) && (
+                  <code className="item-file-to">{basename(file.to)}</code>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
         {duplicate && (
           <div className="dup-panel">

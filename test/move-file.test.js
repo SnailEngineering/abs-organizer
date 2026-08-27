@@ -5,7 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 const executor = require('../src/main/executor')
-const { fileMoves, sidecarsFor, stemOf } = require('../src/main/sidecars')
+const { fileMoves, sidecarsFor, stemOf } = require('../src/shared/sidecars.mjs')
 
 const ALLOWED = { renamesFiles: true }
 

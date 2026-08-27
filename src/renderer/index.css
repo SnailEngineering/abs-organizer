@@ -792,6 +792,26 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .settings-block .settings-actions { margin-bottom: 0; }
 .settings-actions.left { justify-content: flex-start; }
 
+/* The files one item moves. A loose film takes its subtitles, its .nfo and its
+ * artwork with it, and approving is still one decision about the film — these
+ * rows say what that decision actually touches. */
+.item-files {
+  display: flex; flex-direction: column; gap: 0.15rem;
+  margin-top: 0.45rem; padding: 0.45rem 0.6rem;
+  border-left: 2px solid var(--border); background: var(--surface-soft);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  overflow-x: auto;
+}
+.item-files-label {
+  font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--text-muted); margin-bottom: 0.15rem;
+}
+.item-file { display: flex; align-items: baseline; gap: 0.5rem; white-space: nowrap; }
+.item-file code { font-family: var(--mono); font-size: 0.7rem; }
+.item-file-from { color: var(--text-subtle); }
+.item-file-to { color: var(--success); }
+.item-file-to::before { content: '→'; color: var(--text-subtle); margin-right: 0.4rem; }
+
 /* Layout picker
  *
  * A preset is a radio in a card. The pattern under each one is shown rather

@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { isInsideRoot } = require('./paths')
-const { fileMoves } = require('./sidecars')
+const { fileMoves } = require('../shared/sidecars.mjs')
 
 // Validate a batch of proposed moves against the saved scan and disk state
 // before any fs op runs. Returns results parallel to the input: passing items

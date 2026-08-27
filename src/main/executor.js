@@ -1,7 +1,7 @@
 const fs = require('fs')
 const path = require('path')
 const { isInsideRoot } = require('./paths')
-const { fileMoves } = require('./sidecars')
+const { fileMoves } = require('../shared/sidecars.mjs')
 
 // moves.log is an append-only event journal, one JSON object per line:
 //   { event: 'planned'|'moved'|'failed'|'skipped'|'undone',

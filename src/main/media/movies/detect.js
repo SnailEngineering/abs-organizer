@@ -1,6 +1,6 @@
 const path = require('path')
 const { parseMovieFolder } = require('./folder-name')
-const { sidecarsFor } = require('../../sidecars')
+const { sidecarsFor } = require('../../../shared/sidecars.mjs')
 
 // What makes a folder a movie. The shared scanner walks the tree, guards the
 // depth and reports what it skipped; this answers the one question that
