@@ -7,7 +7,8 @@ up with the relevant metadata provider, and shows you every proposed folder move
 current path, proposed path, confidence — before anything is touched on disk.
 
 Audiobooks work today, against the same [Audnexus](https://api.audnex.us) API AudioBookshelf uses
-internally. Movies, TV and Music are being built on the same machinery; `TODO.md` is the plan.
+internally, and Movies work against TMDB. TV and Music are being built on the same machinery;
+`TODO.md` is the plan.
 
 ## Why it exists
 
@@ -26,6 +27,17 @@ Brandon Sanderson/
   Warbreaker [B003EZYDBO]/
 ```
 
+Movies have the same problem in a different shape — `Inception.2010.1080p.BluRay.x264-SPARKS`, a
+genre folder Plex never asked for, two cuts of one film colliding — and the same layout is:
+
+```
+Inception (2010)/
+Blade Runner (1982) {edition-Final Cut}/
+```
+
+Neither layout is fixed. Both are patterns you can change in the library's settings, previewed
+against real items before you save.
+
 ## The safety model
 
 This tool moves folders inside a library you care about, so:
@@ -33,12 +45,21 @@ This tool moves folders inside a library you care about, so:
 - **Nothing moves without a dry run.** Every proposal is shown, and every item is approved
   individually or through a filter you chose. There is no "just fix everything" button.
 - **Files inside a book folder are never touched.** AudioBookshelf re-identifies moved folders by
-  hashing their contents; renaming what's inside breaks that. Only the folder itself moves.
+  hashing their contents; renaming what's inside breaks that. Only the folder itself moves. This is
+  not a setting you can turn on for an audiobook library, and it is not a default waiting to be
+  flipped — it is refused twice over, once before a batch is planned and once inside the code that
+  does the renaming.
+- **Renaming files is opt-in, per media type and per library.** One job needs it: a film sitting
+  loose in a movie library, which cannot be filed without moving the file. That is off until you
+  switch it on, and when you do, the film's subtitles, `.nfo` and artwork move and are renamed with
+  it — all of them or none of them, because a film renamed away from its subtitles is worse than one
+  left alone.
 - **Preflight re-checks everything** immediately before executing: the source still exists, the
   destination is free, the proposal hasn't gone stale.
 - **Every run writes `moves.log`** next to the library — a JSON journal of what moved, from where,
   to where, and when. Undo reads that file, so a batch stays reversible even if you uninstall the
-  app or lose its database.
+  app or lose its database. A film and its subtitles are recorded as one operation and come back as
+  one.
 
 ## Running it
 

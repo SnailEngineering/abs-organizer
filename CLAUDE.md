@@ -26,7 +26,7 @@ deliberately and the phase order carries real dependencies.
 | Type | Provider | Status |
 |---|---|---|
 | Audiobooks | [Audnexus](https://api.audnex.us) (the API AudioBookshelf uses internally) | shipping |
-| Movies | TMDB | shipping |
+| Movies | TMDB | shipping (the only type that renames files) |
 | TV | TMDB / TVDB | planned |
 | Music | file tags + MusicBrainz | planned |
 
@@ -233,10 +233,12 @@ No API key required. Rate-limit politely (1 req/s is fine).
 ## Key constraints
 
 - **Never rename or touch files inside a book folder** — ABS uses content hashes to re-identify
-  moved folders, so renaming internal files breaks re-identification. Today this holds globally:
-  the executor only ever moves folders. TV and Music will need file renaming, which is
-  `capabilities.renamesFiles` on a media type — declared, and to be enforced in both preflight and
-  the executor by Phase 7. Audiobooks will never declare it, and the conformance test says so
+  moved folders, so renaming internal files breaks re-identification. This is now a per-type
+  permission rather than a global rule: `capabilities.renamesFiles`, enforced in **two** places —
+  preflight refuses a file operation from a type that has not declared it, and the executor refuses
+  it again, so no path in can get past both. **Audiobooks will never declare it**, and two tests
+  pin that: one at preflight, one that walks a whole audiobook scan and shows it produces no file
+  item even when the caller claims otherwise. Movies declares it, for one purpose only (below)
 - **Dry run first** — always show the full proposed change list before any fs operation
 - **Removing a library never touches disk** — it forgets the library and its scans. `moves.log`
   stays next to the library, so past moves survive the removal and can still be undone
@@ -247,6 +249,30 @@ No API key required. Rate-limit politely (1 req/s is fine).
   the app keeps following the OS. `src/shared/theme.mjs` is the one place the two background
   colours live, because the main process has to hand one to the `BrowserWindow` before there is a
   renderer to ask
+
+## File operations
+
+Almost everything this app does is a folder move. The exception is a film sitting loose in a movie
+library, which cannot be filed without moving a *file*.
+
+- **Opt-in per library.** `foldFlatFiles` on a movie library is off by default. Off, a loose film is
+  reported in the scan's skipped list and left alone; on, it becomes an item with `kind: 'file'`,
+  classified `no_folder`, proposing `Title (Year)/Title (Year).mkv`
+- **Sidecars move as one operation.** A film's subtitles, `.nfo`, artwork and chapter files share
+  its name and are renamed with it. `src/shared/sidecars.mjs` holds that rule — shared with the
+  renderer, so the review screen cannot promise a rename the executor will not perform. If any
+  rename in the set fails, the ones that landed are put back: a film renamed without its subtitles
+  is worse than one left alone, because the server matched them by name
+- **Preflight checks a file move** for the type's permission, the source still being a file, the
+  extension surviving, every destination in the set being free, and no rename across a filesystem
+  boundary (`rename(2)` cannot). It deliberately does *not* apply the "would nest inside another
+  item" rule that folders get — for a file, landing inside the item folder is the point
+- **The executor acts on the record, not the request.** What gets moved is the item as the scan
+  stored it; preflight already refuses anything not in the scan. Otherwise a caller could ask for a
+  file operation by saying `kind: 'file'` and reach a different guard from the one that approved it
+- **`moves.log` entries carry `kind` and `group`.** `group` ties one item's several renames
+  together so undo reverses the set or none of it. Entries written before any of this have no
+  `kind` and read as `'folder'`, which is what all of them were
 
 ## Storage
 

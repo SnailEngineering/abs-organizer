@@ -170,36 +170,43 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   cards, the path diff and the edit drawer all render a movie library without a line of movie
   vocabulary in any of them.
 
+- **Phase 7 — File-level operations.** The original safety invariant, deliberately and narrowly
+  relaxed. `capabilities.renamesFiles` is enforced in two places: preflight refuses a file operation
+  from a type that has not declared it, and `executor.moveFile` refuses it again — so a stale
+  renderer, a future caller or a bug in the dispatch cannot get past both. Audiobooks never declares
+  it; two tests pin that, one at preflight and one that walks a whole audiobook scan and shows it
+  produces no file item even when the caller claims `kind: 'file'`.
+
+  `src/shared/sidecars.mjs` is the naming rule for the files that travel with an item — a film's
+  subtitles, `.nfo` and artwork. Shared with the renderer, so the review screen cannot promise a
+  rename the executor will not perform, which is why it uses no `node:path` and takes the separator
+  from the path it is given. The set moves as one operation and rolls back if any rename fails; undo
+  reverses the group or none of it, keyed on a new `group` field in `moves.log` beside `kind`.
+  Entries written before either read as `'folder'` and stand alone.
+
+  Movies is the one type that declares it, for one purpose: `foldFlatFiles`, off by default and set
+  per library. Off, a loose film is reported and left alone as in Phase 6; on, it becomes an item
+  with `kind: 'file'`, classified `no_folder`, proposing `Title (Year)/Title (Year).mkv`. The review
+  card shows every file the move touches, because approving is one decision about the film and it
+  touches more than the path line says.
+
+  Three things this turned up that were not on the checklist, all fixed:
+
+  - **The executor acted on what the renderer sent**, while preflight checked what the scan
+    recorded. The paths agreed — preflight enforces that — but the *kind* did not have to, so a
+    caller could ask for a file operation by saying so and reach a different guard from the one that
+    had just approved a folder move. Execution now takes the item from the record.
+  - **A rename that only changed case was refused as a collision with itself.** On a
+    case-insensitive volume both names exist and are one directory, so `brandon sanderson` →
+    `Brandon Sanderson` failed — and fixing capitalisation is exactly what this tool is for. Fixed
+    for folders as well as files.
+  - **Undo never pruned the folder it emptied.** Harmless while everything was a folder move;
+    filing a loose film creates a folder, and undoing that left an empty one behind for the next
+    scan to report.
 
 
 
----
 
-## Phase 7 — File-level operations
-
-*This is where the original safety invariant is deliberately, narrowly relaxed. Do it as its own
-phase, with tests, before anything depends on it.*
-
-- [ ] `capabilities.renamesFiles` is enforced in **two** places: preflight rejects any file operation
-      from a type that hasn't declared it, and the executor asserts the same. A test proves an
-      audiobook item can never produce a file op
-- [ ] `executor.moveFile()` alongside `moveFolder()`; `moves.log` entries gain a `kind` field
-      (`'folder' | 'file'`). Older entries without it read as `'folder'`
-- [ ] **Sidecar handling.** A video's subtitles, `.nfo`, artwork and chapter files must move and
-      rename with it. Group sidecars by basename and treat the set as one operation; a partial
-      rename leaves a library worse than it found it
-- [ ] Preflight checks for files: extension preserved, destination free, case-only renames on
-      case-insensitive filesystems, source still present and still a file, no cross-device rename
-- [ ] Undo covers file renames, sidecars included
-- [ ] UI: an item can show child rows (the files inside it) with their own proposed names, and
-      approval is per item, not per file
-- [ ] Movies: flat-file libraries become fixable — `no_folder` proposes creating `Title (Year)/` and
-      moving the file (plus sidecars) into it, as an explicit opt-in per library
-- [ ] Document the change in `CLAUDE.md` and the README: **audiobooks still never touch files inside
-      a folder**; the ABS content-hash promise is unchanged. File renaming is opt-in per media type
-
-**Done when:** file renames work, are journalled, are undoable, and are provably impossible for
-audiobooks.
 
 ---
 
