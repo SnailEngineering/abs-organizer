@@ -665,6 +665,9 @@ function registerHandlers(win, db) {
 
     const checks = preflight(approved, trusted, libraryPath, {
       looksLikeItemFolder: type.looksLikeItemFolder,
+      // Whether this type may rename files at all. Preflight refuses one that
+      // may not; the executor refuses it again.
+      capabilities: type.capabilities ?? {},
     })
     const passing = approved.filter((_, i) => checks[i].ok)
     const batchId = passing.length > 0 ? executor.planBatch(libraryPath, passing) : null
@@ -698,7 +701,7 @@ function registerHandlers(win, db) {
         })
         continue
       }
-      results.push(await executor.moveFolder(proposal, libraryPath, batchId))
+      results.push(await executor.move(proposal, libraryPath, batchId, type.capabilities ?? {}))
     }
 
     // Walk the scan forward to match the disk: a moved book gets its new path

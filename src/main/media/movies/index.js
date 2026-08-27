@@ -74,11 +74,12 @@ const movies = {
   searchFields: ['title', 'year', 'directors'],
 
   capabilities: {
-    // Folders only, still. Turning a loose file into a folder is Phase 7's,
-    // which is why a flat library reports its films rather than proposing
-    // moves for them.
+    // A movie library is mostly folders, but a film can also be a loose file
+    // with its subtitles beside it, and filing that means moving files.
     moves: 'folder',
-    renamesFiles: false,
+    // Enforced in preflight and again in the executor. Declaring it is what
+    // makes `foldFlatFiles` below possible at all.
+    renamesFiles: true,
   },
 
   filters: FILTERS,

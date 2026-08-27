@@ -54,10 +54,19 @@ test('media types: every entry describes its path roles, innermost last', () => 
   }
 })
 
-test('media types: nothing declares file renaming before Phase 7 builds the guard', () => {
+test('media types: every type says what it moves, and whether it renames files', () => {
   for (const type of mediaTypes.list()) {
     assert.ok(['folder', 'file'].includes(type.capabilities.moves), `${type.id} says what it moves`)
-    assert.equal(type.capabilities.renamesFiles, false, `${type.id} does not rename files yet`)
+    assert.equal(typeof type.capabilities.renamesFiles, 'boolean', `${type.id} answers either way`)
+  }
+})
+
+test('media types: only the types that need file renaming declare it', () => {
+  // It is enforced in preflight and again in the executor, so declaring it is
+  // the whole of the permission.
+  assert.equal(mediaTypes.get('movies').capabilities.renamesFiles, true, 'a loose film is a file')
+  for (const id of ['audiobooks', 'tv', 'music']) {
+    assert.equal(mediaTypes.get(id).capabilities.renamesFiles, false, `${id} does not, yet or ever`)
   }
 })
 

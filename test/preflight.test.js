@@ -193,3 +193,168 @@ test('preflight: refuses when a file blocks the destination path', () => {
   assert.equal(result.ok, false)
   assert.match(result.reason, /file blocks the destination path/)
 })
+
+// --- file moves -----------------------------------------------------------
+
+const movies = require('../src/main/media/movies')
+const audiobooks = require('../src/main/media/audiobooks')
+
+// The same harness, for a type that renames files.
+const preflightFor = (type, approved, trusted, root) =>
+  check(approved, trusted, root, {
+    looksLikeItemFolder: type.looksLikeItemFolder,
+    capabilities: type.capabilities,
+  })
+
+const ALLOWED = { moves: 'folder', renamesFiles: true }
+const filePreflight = (approved, trusted, root, capabilities = ALLOWED) =>
+  check(approved, trusted, root, { looksLikeItemFolder, capabilities })
+
+function file(p, body = 'x') {
+  fs.mkdirSync(path.dirname(p), { recursive: true })
+  fs.writeFileSync(p, body)
+  return p
+}
+
+// One file item, both as the caller sends it and as the scan remembers it.
+function fileMove(root, fromRel, toRel, sidecars = []) {
+  const from = path.join(root, fromRel)
+  const to = path.join(root, toRel)
+  const item = { kind: 'file', path: from, proposedPath: to, sidecars }
+  return { from, to, approved: [item], trusted: { items: [item] } }
+}
+
+test('preflight: a file move passes when the whole set is clear', () => {
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.mkv'))
+  file(path.join(root, 'Inception.2010.srt'))
+
+  const { approved, trusted } = fileMove(
+    root, 'Inception.2010.mkv', 'Inception (2010)/Inception (2010).mkv', ['Inception.2010.srt']
+  )
+  assert.equal(filePreflight(approved, trusted, root)[0].ok, true)
+})
+
+test('preflight: a type that does not rename files is refused a file move', () => {
+  // The first of the two places this is enforced.
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.mkv'))
+  const { approved, trusted } = fileMove(root, 'Inception.2010.mkv', 'Inception (2010).mkv')
+
+  const out = filePreflight(approved, trusted, root, { moves: 'folder', renamesFiles: false })
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /does not rename files/)
+})
+
+test('preflight: an audiobook can never produce a file operation', () => {
+  // Phase 7's "provably impossible". AudioBookshelf re-identifies moved
+  // folders by content hash; renaming what is inside one breaks that, so this
+  // is not a default waiting to be flipped.
+  const root = tmpRoot()
+  file(path.join(root, 'Author', 'Book', '01.m4b'))
+  const { approved, trusted } = fileMove(root, 'Author/Book/01.m4b', 'Author/Book/001.m4b')
+
+  assert.equal(audiobooks.capabilities.renamesFiles, false)
+  const out = preflightFor(audiobooks, approved, trusted, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /does not rename files/)
+})
+
+test('preflight: a movie library is allowed one, since it declares it', () => {
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.mkv'))
+  const { approved, trusted } = fileMove(root, 'Inception.2010.mkv', 'Inception (2010).mkv')
+
+  assert.equal(movies.capabilities.renamesFiles, true)
+  assert.equal(preflightFor(movies, approved, trusted, root)[0].ok, true)
+})
+
+test('preflight: a file item whose source is a directory is refused', () => {
+  const root = tmpRoot()
+  mkdir(path.join(root, 'Inception.2010.mkv'))
+  const { approved, trusted } = fileMove(root, 'Inception.2010.mkv', 'Inception (2010).mkv')
+
+  const out = filePreflight(approved, trusted, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /not a file/)
+})
+
+test('preflight: the extension may not change', () => {
+  // Renaming .mkv to .mp4 transcodes nothing; it produces a file nothing can
+  // open by its name.
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.mkv'))
+  const { approved, trusted } = fileMove(root, 'Inception.2010.mkv', 'Inception (2010).mp4')
+
+  const out = filePreflight(approved, trusted, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /extension/)
+})
+
+test('preflight: a companion whose destination is taken stops the whole set', () => {
+  // It would fail halfway through the executor and be rolled back; catching it
+  // here is a better way to find out.
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.mkv'))
+  file(path.join(root, 'Inception.2010.srt'))
+  file(path.join(root, 'Inception (2010)', 'Inception (2010).srt'))
+
+  const { approved, trusted } = fileMove(
+    root, 'Inception.2010.mkv', 'Inception (2010)/Inception (2010).mkv', ['Inception.2010.srt']
+  )
+  const out = filePreflight(approved, trusted, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /Inception \(2010\)\.srt/)
+})
+
+test('preflight: a companion that has gone missing stops the set', () => {
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.mkv'))
+  const { approved, trusted } = fileMove(
+    root, 'Inception.2010.mkv', 'Inception (2010).mkv', ['Inception.2010.srt']
+  )
+  const out = filePreflight(approved, trusted, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /no longer there/)
+})
+
+test('preflight: a file may be filed into a folder that already holds films', () => {
+  // For a folder this would be nesting a book inside a book. For a file it is
+  // the point: the loose film is joining the folder that is its item.
+  const root = tmpRoot()
+  file(path.join(root, 'Inception.2010.en.srt'))
+  file(path.join(root, 'Inception (2010)', 'Inception (2010).mkv'))
+
+  const { approved, trusted } = fileMove(
+    root, 'Inception.2010.en.srt', 'Inception (2010)/Inception (2010).en.srt'
+  )
+  assert.equal(filePreflight(approved, trusted, root)[0].ok, true)
+})
+
+// --- a rename that only changes case -------------------------------------
+
+test('preflight: fixing the capitalisation of a folder is not a collision', () => {
+  // On a case-insensitive volume both names exist and are one directory, so
+  // this used to be rejected as a collision with itself — and fixing
+  // capitalisation is exactly the kind of tidying this tool is for.
+  const root = tmpRoot()
+  const from = path.join(root, 'Author', 'brandon sanderson')
+  const to = path.join(root, 'Author', 'Brandon Sanderson')
+  mkdir(from)
+
+  const approved = [{ path: from, proposedPath: to }]
+  const session = { items: [{ path: from, proposedPath: to }] }
+  const out = preflight(approved, session, root)
+
+  // Only meaningful where the filesystem is case-insensitive; elsewhere `to`
+  // simply does not exist and the move was always fine.
+  assert.equal(out[0].ok, true, out[0].reason)
+})
+
+test('preflight: fixing the capitalisation of a file is not a collision either', () => {
+  const root = tmpRoot()
+  file(path.join(root, 'inception (2010).mkv'))
+  const { approved, trusted } = fileMove(root, 'inception (2010).mkv', 'Inception (2010).mkv')
+  const out = filePreflight(approved, trusted, root)
+  assert.equal(out[0].ok, true, out[0].reason)
+})
