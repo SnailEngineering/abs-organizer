@@ -38,7 +38,7 @@ function makeItem(rootPath, dirPath, fields = {}) {
   }
 }
 
-async function scan(libraryPath, { detectItem, strayFiles, options = {}, onProgress } = {}) {
+async function scan(libraryPath, { detectItem, filesIn, options = {}, onProgress } = {}) {
   if (typeof detectItem !== 'function') {
     throw new Error('scan needs the media type\'s detectItem')
   }
@@ -81,15 +81,16 @@ async function scan(libraryPath, { detectItem, strayFiles, options = {}, onProgr
     }
 
     // Not an item and not skipped, so the walk goes on — which makes this a
-    // folder that merely holds things. A type may have something to say about
-    // the files loose in it: a film outside any folder of its own is real, and
-    // is either an item in its own right or something to report, which is the
-    // type's call and may depend on the library's settings.
-    if (strayFiles) {
-      for (const stray of strayFiles({ dir: dirPath, entries, options }) ?? []) {
-        const strayPath = path.join(dirPath, stray.name)
-        if (stray.kind === 'item') items.push(makeItem(libraryPath, strayPath, { ...stray.fields, kind: 'file' }))
-        else skip(strayPath, stray.reason)
+    // folder that merely holds things. What those things are may still matter:
+    // a television episode *is* a file, and a film sitting loose in a movie
+    // library is one too. A type says which of the files here are items in
+    // their own right and which are only worth reporting, and may answer
+    // differently depending on the library's settings.
+    if (filesIn) {
+      for (const entry of filesIn({ dir: dirPath, entries, depth, options }) ?? []) {
+        const entryPath = path.join(dirPath, entry.name)
+        if (entry.kind === 'item') items.push(makeItem(libraryPath, entryPath, { ...entry.fields, kind: 'file' }))
+        else skip(entryPath, entry.reason)
       }
     }
 

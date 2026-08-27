@@ -23,7 +23,7 @@ function fixture(tree) {
   return root
 }
 
-const walk = root => scan(root, { detectItem: detect.detectItem, strayFiles: detect.strayFiles })
+const walk = root => scan(root, { detectItem: detect.detectItem, filesIn: detect.filesIn })
 const found = result => result.items.map(i => i.relativePath).sort()
 const skipped = result => result.skipped.map(s => s.relativePath).sort()
 

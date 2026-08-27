@@ -97,7 +97,7 @@ const movies = {
 
   detectItem: detect.detectItem,
   looksLikeItemFolder: detect.looksLikeItemFolder,
-  strayFiles: detect.strayFiles,
+  filesIn: detect.filesIn,
   fieldsFromName: detect.fieldsFromName,
 
   identityOf: item => item.tmdbId ?? item.imdbId ?? null,

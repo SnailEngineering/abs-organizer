@@ -395,7 +395,7 @@ function registerHandlers(win, db) {
       detectItem: type.detectItem,
       // Not every type has something loose to report; the ones that do say so,
       // and some of them answer differently depending on a library's settings.
-      strayFiles: type.strayFiles,
+      filesIn: type.filesIn,
       options,
       onProgress: ({ visited, found }) => {
         progress('scanning', `Walking library — ${found} ${noun(found)} in ${visited} folders…`, 0.05)
