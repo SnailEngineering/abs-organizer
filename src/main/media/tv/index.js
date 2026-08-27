@@ -48,9 +48,11 @@ const tv = {
 
   card: {
     placeholder: '📺',
-    pill: 'showName',
-    pillDetail: { field: 'season', prefix: 'S' },
-    byline: 'title',
+    // The episode's own title reads as the heading, with which episode it is
+    // beside it and the show it belongs to underneath.
+    title: 'title',
+    pill: 'slug',
+    byline: 'showName',
   },
 
   editFields: [
@@ -65,7 +67,7 @@ const tv = {
   // Two episodes of one show in the same season are the same episode only if
   // they are the same number.
   dupeFields: ['showName', 'season', 'episode'],
-  searchFields: ['showName', 'title', 'season'],
+  searchFields: ['showName', 'title', 'slug'],
 
   capabilities: {
     // An episode is a file, and moving one renames it. Declared, and enforced
@@ -135,7 +137,7 @@ const tv = {
     }
 
     const first = build()
-    if (!first.diff.title) return first
+    if (!first.diff.episodeTitle) return first
 
     const current = parseEpisodeName(item.folderName).title
     return current && compact(current) === compact(metadata.title)

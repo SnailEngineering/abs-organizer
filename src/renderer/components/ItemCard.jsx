@@ -66,7 +66,9 @@ export default function ItemCard({
         {metadata ? (
           <>
             <div className="item-title-line">
-              <span className="item-title">{valueAt(metadata, card.title ?? 'title')}</span>
+              <span className="item-title">
+                {valueAt(metadata, card.title ?? 'title') || item.folderName}
+              </span>
               {pill && (
                 <span className="item-series">
                   {pill}{pillDetail ? ` ${card.pillDetail.prefix ?? ''}${pillDetail}` : ''}

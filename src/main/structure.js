@@ -37,16 +37,30 @@ function describeLocation(relativePath, { roles, names }) {
   const containers = roles.slice(0, -1)
   const folderName = segments[segments.length - 1] ?? ''
 
-  const out = {
+  const roleValues = {}
+  containers.forEach((role, i) => {
+    roleValues[role.id] = segments.length >= i + 2 ? segments[i] : null
+  })
+  const parsed = names.parse(folderName)
+
+  return {
     folderName,
     // Everything above the item, kept whole. The roles below name the parts of
     // it a type has words for; this is what catches the rest.
     containerPath: segments.slice(0, -1).join(path.sep),
+    // Flattened for readers that just want a value by name — the issue rules
+    // ask for `current.series` and `proposed.year` without caring which half
+    // it came from.
+    ...roleValues,
+    ...parsed,
+    // ...and kept apart for the comparison below, which very much does care. A
+    // television parser reads a `show` and a `season` out of a file's name
+    // while the roles of the same names are its *folders*; flattened, one
+    // silently overwrites the other and a renamed show folder is reported as
+    // an unchanged one.
+    roleValues,
+    parsed,
   }
-  containers.forEach((role, i) => {
-    out[role.id] = segments.length >= i + 2 ? segments[i] : null
-  })
-  return { ...out, ...names.parse(folderName) }
 }
 
 // Two components the core owns, for the differences a type's own vocabulary
@@ -69,9 +83,9 @@ function diffLocation(currentRelative, proposedRelative, type) {
 
   const containers = roles.slice(0, -1)
   const parts = {}
-  for (const role of containers) parts[role.id] = a[role.id] !== b[role.id]
+  for (const role of containers) parts[role.id] = a.roleValues[role.id] !== b.roleValues[role.id]
 
-  const named = names.compare(a, b)
+  const named = names.compare(a.parsed, b.parsed)
   Object.assign(parts, named)
 
   // A rename none of the parsed parts explain. A parser reads past what it is

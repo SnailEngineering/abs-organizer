@@ -215,3 +215,35 @@ test('diffLocation: a folder that differs only in spacing is still a rename', ()
   assert.equal(d.cosmetic, true, 'for a book, being renamed is not structural')
   assert.deepEqual(describeFor(d, audiobooks), ['folder name'])
 })
+
+// --- a type whose parser and roles share names ---------------------------
+
+test('diffLocation: a parsed name never overwrites a path role', () => {
+  // Television reads a `show` and a `season` out of an episode's *file name*,
+  // and its path roles of the same names are its *folders*. Flattened into one
+  // object, one silently overwrote the other and a renamed show folder was
+  // reported as an unchanged one.
+  const tv = require('../src/main/media/tv')
+  const d = diffFor(
+    rel('Last of Us', 'season 01', 'S01E03.mkv'),
+    rel('The Last of Us', 'Season 01', 'The Last of Us - S01E03 - Long, Long Time.mkv'),
+    tv
+  )
+  assert.equal(d.show, true, 'the show folder changed')
+  assert.equal(d.season, true, 'and so did the season folder')
+  assert.deepEqual(describeFor(d, tv), [
+    'show folder', 'season folder', 'show name in the file', 'episode title',
+  ])
+})
+
+test('diffLocation: a role that has not changed stays unchanged', () => {
+  const tv = require('../src/main/media/tv')
+  const d = diffFor(
+    rel('The Bear', 'Season 01', 'The.Bear.S01E01.mkv'),
+    rel('The Bear', 'Season 01', 'The Bear - S01E01 - System.mkv'),
+    tv
+  )
+  assert.equal(d.show, false)
+  assert.equal(d.season, false)
+  assert.equal(d.episodeTitle, true, 'only the file was renamed')
+})

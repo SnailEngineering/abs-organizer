@@ -161,6 +161,18 @@ test('media types: a ready type says what makes two of its items the same one', 
 
 // --- layouts --------------------------------------------------------------
 
+test('media types: no name component shares a name with a path role', () => {
+  // The diff keeps both sets of components in one object, so a name part
+  // called `season` would silently overwrite the season *folder*'s comparison
+  // and the move would be explained twice in the wrong words.
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    const roleIds = new Set(type.roles.map(r => r.id))
+    for (const key of type.names.order) {
+      assert.ok(!roleIds.has(key), `${type.id}: "${key}" is both a path role and a name component`)
+    }
+  }
+})
+
 test('media types: a ready type offers layouts, and every one of them renders', () => {
   // A preset that fails to validate would break every proposal in a library
   // the moment someone picked it, and nothing else would catch it.

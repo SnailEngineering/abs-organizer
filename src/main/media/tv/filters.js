@@ -62,7 +62,7 @@ const FILTERS = [
     id: 'title_differs',
     label: 'Title differs',
     help: "Correctly placed, but the episode title differs from the provider's.",
-    where: `item.cosmetic = 1 AND ${diffFlag('title')} = 1`,
+    where: `item.cosmetic = 1 AND ${diffFlag('episodeTitle')} = 1`,
   },
   {
     id: 'pending',

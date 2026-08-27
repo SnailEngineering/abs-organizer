@@ -44,10 +44,10 @@ function computeIssues(item, metadata, diff = null) {
   }
 
   if (diff) {
-    if (diff.season && !has('season_folder') && !has('no_season_folder')) {
+    if (diff.seasonNumber && !has('season_folder') && !has('no_season_folder')) {
       issues.push({ code: 'wrong_season', label: 'Wrong season number', severity: 'warning' })
     }
-    if (diff.episode && !has('multi_episode')) {
+    if (diff.episodeNumber && !has('multi_episode')) {
       issues.push({ code: 'wrong_episode', label: 'Wrong episode number', severity: 'warning' })
     }
     // The file is named something else and no parsed part says why — a scene

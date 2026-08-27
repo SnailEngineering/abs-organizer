@@ -175,9 +175,24 @@ async function placeEpisode(item, show, apiKey, cache) {
   return null
 }
 
+const pad2 = n => String(n).padStart(2, '0')
+
+// A file holding two episodes is named for both: "S01E01-E02". Naming it for
+// one would lose the other, which is why these are never bulk-approved.
+function episodeRange(metadata, pad = 2) {
+  const numbers = metadata.episodes?.length > 1 ? metadata.episodes : [metadata.episode]
+  const at = n => String(n).padStart(pad, '0')
+  return numbers.map((n, i) => (i === 0 ? `E${at(n)}` : `-E${at(n)}`)).join('')
+}
+
 function normalize(show, placed, episode, item) {
+  const episodes = item.episodes?.length > 1 ? item.episodes : [placed.episode]
   return {
     episodeId: `${show.showId}-s${placed.season}e${placed.episode}`,
+    // How this file is referred to in one token — "S01E03", or "S01E01-E02"
+    // for a file holding two. The review card shows it beside the title, where
+    // a season and an episode as separate fields would read as two numbers.
+    slug: `S${pad2(placed.season)}${episodeRange({ episode: placed.episode, episodes })}`,
     showId: show.showId,
     showName: show.showName,
     originalName: show.originalName ?? null,
@@ -185,7 +200,7 @@ function normalize(show, placed, episode, item) {
     season: placed.season,
     episode: placed.episode,
     // Every episode this one file holds, so a two-parter can name both.
-    episodes: item.episodes?.length > 1 ? item.episodes : [placed.episode],
+    episodes,
     title: episode?.title ?? '',
     airDate: episode?.airDate ?? null,
     coverUrl: show.coverUrl ?? null,
@@ -247,14 +262,6 @@ async function fetchOneById(id, { tmdbApiKey } = {}) {
 }
 
 // --- the proposal ---------------------------------------------------------
-
-// A file holding two episodes is named for both: "S01E01-E02". Naming it for
-// one would lose the other, which is why these are never bulk-approved.
-function episodeRange(metadata, pad = 2) {
-  const numbers = metadata.episodes?.length > 1 ? metadata.episodes : [metadata.episode]
-  const at = n => String(n).padStart(pad, '0')
-  return numbers.map((n, i) => (i === 0 ? `E${at(n)}` : `-E${at(n)}`)).join('')
-}
 
 function layoutValues(metadata, { keepTitle } = {}) {
   return {

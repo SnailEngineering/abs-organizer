@@ -144,12 +144,16 @@ const sameText = (a, b) => (a ?? '') === (b ?? '')
 const sameEpisodes = (a, b) =>
   (a ?? []).length === (b ?? []).length && (a ?? []).every((n, i) => n === b[i])
 
+// These keys are deliberately not `show`, `season` or `episode`: those are the
+// *path roles* — the folders — and the diff keeps both sets in one object. A
+// name part sharing a role's name would silently overwrite it, and the folder
+// comparison would be lost.
 function compare(a, b) {
   return {
-    season: a.season !== b.season,
-    episode: !sameEpisodes(a.episodes, b.episodes),
-    show: !sameText(a.show, b.show),
-    title: !sameText(a.title, b.title),
+    seasonNumber: a.season !== b.season,
+    episodeNumber: !sameEpisodes(a.episodes, b.episodes),
+    showInName: !sameText(a.show, b.show),
+    episodeTitle: !sameText(a.title, b.title),
   }
 }
 
@@ -161,13 +165,13 @@ const names = {
   // entirely. The title is structural too, which it is not for a book: a
   // media server reads an episode by its numbering, but a person reads the
   // library by its names, and "S01E03.mkv" tells them nothing.
-  structural: ['season', 'episode', 'title', 'name'],
-  order: ['season', 'episode', 'show', 'title'],
+  structural: ['seasonNumber', 'episodeNumber', 'episodeTitle', 'name'],
+  order: ['seasonNumber', 'episodeNumber', 'showInName', 'episodeTitle'],
   labels: {
-    season: 'season number',
-    episode: 'episode number',
-    show: 'show name in the file',
-    title: 'episode title',
+    seasonNumber: 'season number',
+    episodeNumber: 'episode number',
+    showInName: 'show name in the file',
+    episodeTitle: 'episode title',
     // The core's own two, said the way a television library would say them.
     location: 'the show or season folder',
     name: 'how the file is named',
