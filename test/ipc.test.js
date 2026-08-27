@@ -144,7 +144,7 @@ test('ipc: a library added from the flow comes back as a card', async () => {
 test('ipc: the types with no phase behind them come back as coming soon', async () => {
   const { db, invoke } = harness()
   const types = await invoke('media:types')
-  assert.deepEqual(types.filter(t => t.status !== 'ready').map(t => t.id), ['tv', 'music'])
+  assert.deepEqual(types.filter(t => t.status !== 'ready').map(t => t.id), ['music'])
   db.close()
 })
 
@@ -154,8 +154,8 @@ test('ipc: a media type with no scanner behind it cannot be scanned', async () =
   // The home screen offers no Scan button for these; this is the guard behind
   // that, so a stale renderer cannot start something that does not exist.
   const { db, invoke } = harness()
-  const root = tempDir('tv')
-  const { library } = await invoke('libraries:add', { mediaType: 'tv', rootPath: root })
+  const root = tempDir('music')
+  const { library } = await invoke('libraries:add', { mediaType: 'music', rootPath: root })
 
   await assert.rejects(() => invoke('library:scan', library.id), /aren't supported yet/)
   db.close()
@@ -492,6 +492,196 @@ test('ipc: a movie library with no key is not configured, and is not scanned', a
   const card = (await invoke('libraries:cards')).find(c => c.id === library.id)
   assert.equal(card.state.id, 'not_configured')
   assert.deepEqual(card.missingCredentials, ['tmdbApiKey'])
+  db.close()
+})
+
+// --- television -----------------------------------------------------------
+
+// A scanned show, resolved from the cache so nothing goes near the network.
+async function tvLibrary(invoke, db, { tree, layout } = {}) {
+  const cacheRepo = require('../src/main/db/repo/cache')
+  const cache = cacheRepo.forProvider(db, 'tmdb-tv')
+
+  cache.setBySearch('The Bear', null, {
+    metadata: {
+      showId: '136315', showName: 'The Bear', originalName: 'The Bear', showYear: '2022',
+      coverUrl: null, seasons: [{ season: 0, episodeCount: 2 }, { season: 1, episodeCount: 8 }, { season: 2, episodeCount: 10 }],
+    },
+    matchScore: 1,
+  })
+  cache.setById('136315:s1', {
+    metadata: { episodes: [
+      { episode: 1, title: 'System', airDate: '2022-06-23' },
+      { episode: 2, title: 'Hands', airDate: '2022-06-23' },
+      { episode: 3, title: 'Brigade', airDate: '2022-06-23' },
+    ] },
+  })
+  cache.setById('136315:s0', {
+    metadata: { episodes: [{ episode: 1, title: 'A Christmas Bear', airDate: '2022-12-25' }] },
+  })
+
+  const root = tempDir('tv')
+  for (const rel of tree) {
+    const full = path.join(root, rel)
+    fs.mkdirSync(path.dirname(full), { recursive: true })
+    fs.writeFileSync(full, 'video')
+  }
+
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'tv', rootPath: root, name: 'TV Shows', options: { tmdbApiKey: 'seeded' },
+  })
+  if (layout) await invoke('libraries:update', library.id, { layout })
+
+  const { scanId } = await invoke('library:scan', library.id)
+  let items = []
+  for (let i = 0; i < 400; i++) {
+    items = (await invoke('items:page', scanId, { filter: 'all' })).items
+    if (items.length >= tree.length && items.every(e => !e.pending)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  return { library, scanId, root, items, byName: n => items.find(e => e.folderName === n) }
+}
+
+test('ipc: a TV library can be added, scanned, approved and executed end to end', async () => {
+  const { db, invoke } = harness()
+  const { scanId, root, byName } = await tvLibrary(invoke, db, {
+    tree: [
+      path.join('The Bear', 'Season1', 'The.Bear.S01E01.1080p.WEB-DL.x264-NTb.mkv'),
+      path.join('The Bear', 'Season1', 'The.Bear.S01E02.mkv'),
+    ],
+  })
+
+  const first = byName('The.Bear.S01E01.1080p.WEB-DL.x264-NTb.mkv')
+  assert.equal(first.kind, 'file', 'an episode is a file')
+  assert.equal(first.metadata.title, 'System')
+  assert.equal(
+    first.proposedRelativePath,
+    path.join('The Bear', 'Season 01', 'The Bear - S01E01 - System.mkv'),
+    'the season folder is normalised and the file named for its episode'
+  )
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  const { results } = await invoke('proposals:execute', {
+    scanId, approved: await invoke('items:approved', scanId),
+  })
+  assert.deepEqual(results.map(r => r.status).sort(), ['moved', 'moved'])
+  assert.deepEqual(fs.readdirSync(path.join(root, 'The Bear', 'Season 01')).sort(), [
+    'The Bear - S01E01 - System.mkv', 'The Bear - S01E02 - Hands.mkv',
+  ])
+  assert.ok(!fs.existsSync(path.join(root, 'The Bear', 'Season1')), 'the old season folder is gone')
+  db.close()
+})
+
+test('ipc: an episode takes its subtitles with it', async () => {
+  const { db, invoke } = harness()
+  const { scanId, root } = await tvLibrary(invoke, db, {
+    tree: [
+      path.join('The Bear', 'Season 01', 'The.Bear.S01E01.mkv'),
+      path.join('The Bear', 'Season 01', 'The.Bear.S01E01.en.srt'),
+    ],
+  })
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  await invoke('proposals:execute', { scanId, approved: await invoke('items:approved', scanId) })
+
+  assert.deepEqual(fs.readdirSync(path.join(root, 'The Bear', 'Season 01')).sort(), [
+    'The Bear - S01E01 - System.en.srt', 'The Bear - S01E01 - System.mkv',
+  ])
+  db.close()
+})
+
+test('ipc: a special is approvable on its own but never in bulk', async () => {
+  // Per the mock: specials and multi-episode files are kept out of bulk
+  // actions.
+  const { db, invoke } = harness()
+  const { scanId, byName } = await tvLibrary(invoke, db, {
+    tree: [
+      path.join('The Bear', 'Season 01', 'The.Bear.S01E01.mkv'),
+      path.join('The Bear', 'Specials', 'The.Bear.S00E01.mkv'),
+    ],
+  })
+
+  const special = byName('The.Bear.S00E01.mkv')
+  assert.ok(special.issues.some(i => i.code === 'special'))
+  assert.ok(special.changed, 'it still has a proposal')
+
+  const counts = await invoke('items:action-counts', scanId, { filter: 'all' })
+  assert.equal(counts.fixable, 1, 'the special is not counted as bulk-fixable')
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  const approved = await invoke('items:approved', scanId)
+  assert.deepEqual(approved.map(e => e.folderName), ['The.Bear.S01E01.mkv'])
+
+  // One at a time, it approves like anything else.
+  assert.equal(await invoke('items:approve', scanId, special.path, true), true)
+  assert.equal((await invoke('items:approved', scanId)).length, 2)
+  db.close()
+})
+
+test('ipc: a file holding two episodes is kept out of bulk actions too', async () => {
+  // It cannot be renamed to one episode's name without losing the other.
+  const { db, invoke } = harness()
+  const { scanId, byName } = await tvLibrary(invoke, db, {
+    tree: [
+      path.join('The Bear', 'Season 01', 'The.Bear.S01E01.mkv'),
+      path.join('The Bear', 'Season 01', 'The.Bear.S01E02E03.mkv'),
+    ],
+  })
+
+  const two = byName('The.Bear.S01E02E03.mkv')
+  assert.ok(two.issues.some(i => i.code === 'multi_episode'))
+  assert.equal(two.proposedRelativePath,
+    path.join('The Bear', 'Season 01', 'The Bear - S01E02-E03 - Hands.mkv'),
+    'and it is named for both')
+
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  assert.deepEqual((await invoke('items:approved', scanId)).map(e => e.folderName), ['The.Bear.S01E01.mkv'])
+  db.close()
+})
+
+test('ipc: an episode nothing can place is reported, never guessed', async () => {
+  const { db, invoke } = harness()
+  const { byName } = await tvLibrary(invoke, db, {
+    tree: [path.join('The Bear', 'Season 01', 'Some Random File.mkv')],
+  })
+
+  const stray = byName('Some Random File.mkv')
+  assert.ok(stray.issues.some(i => i.code === 'unnumbered'))
+  assert.equal(stray.metadata, null, 'no metadata was invented for it')
+  assert.equal(stray.proposedRelativePath, null, 'and no proposal')
+  db.close()
+})
+
+test('ipc: a TV library uses its own layout presets', async () => {
+  const { db, invoke } = harness()
+  const { byName } = await tvLibrary(invoke, db, {
+    tree: [path.join('The Bear', 'Season 01', 'The.Bear.S01E01.mkv')],
+    layout: 'plex',
+  })
+  assert.equal(
+    byName('The.Bear.S01E01.mkv').proposedRelativePath,
+    path.join('The Bear (2022)', 'Season 01', 'The Bear (2022) - S01E01 - System.mkv')
+  )
+  db.close()
+})
+
+test('ipc: a TV library hands the renderer a television vocabulary', async () => {
+  const { db, invoke } = harness()
+  const { library } = await invoke('libraries:add', {
+    mediaType: 'tv', rootPath: tempDir('tvvocab'), options: { tmdbApiKey: 'k' },
+  })
+
+  const type = await invoke('media:type', library.id)
+  assert.deepEqual(type.roles.map(r => r.id), ['show', 'season', 'episode'])
+  assert.equal(type.capabilities.moves, 'file')
+  assert.equal(type.capabilities.renamesFiles, true)
+  assert.equal(type.card.placeholder, '📺')
+  for (const key of type.diffOrder) {
+    assert.equal(typeof type.diffLabels[key], 'string', `${key} has a label`)
+  }
+
+  const tabs = await invoke('items:filters', library.id)
+  assert.ok(tabs.some(f => f.id === 'special'), 'a television filter is offered')
   db.close()
 })
 

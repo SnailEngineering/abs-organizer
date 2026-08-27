@@ -1,16 +1,32 @@
-// TV shows. Phase 8 fills this in: a three-level show / season / episode
-// hierarchy on `item.parent_item_id`, episode parsing, and season-folder
-// normalisation. Until then the entry only describes itself.
-module.exports = {
+const path = require('path')
+const tmdbTv = require('./tmdb-tv')
+const detect = require('./detect')
+const classifier = require('./classifier')
+const { names, parseEpisodeName } = require('./episode')
+const { computeIssues } = require('./issues')
+const { FILTERS } = require('./filters')
+const { TOKENS, TEMPLATES } = require('./layout')
+const { diffLocation } = require('../../structure')
+const { compact } = require('../../match')
+
+// The television media type. An episode is a *file*: the show and season
+// folders above it are containers whose names an episode's own move corrects,
+// which is why this type renames files and audiobooks never will.
+
+const tv = {
   id: 'tv',
-  label: 'TV shows',
+  label: 'TV Shows',
   kind: 'Plex · Jellyfin',
-  service: 'Shows, seasons & episodes',
-  status: 'coming-soon',
-  unit: 'Shows',
-  metric: { id: 'episodes', label: 'Episodes' },
-  provider: 'tmdb',
-  icon: '<path d="M8 14h32v22H8zM16 8l5 6m11-6-5 6M18 41h12"/>',
+  service: 'TMDB metadata',
+  status: 'ready',
+  unit: 'Episodes',
+  metric: { id: 'cachedLookups', label: 'Cached lookups' },
+  // Namespaced apart from the movie cache: a show and a film can share a name,
+  // and "Fargo" is both.
+  provider: 'tmdb-tv',
+  idLabel: 'Episode',
+  idField: 'episodeId',
+  icon: '<path d="M14 20h20a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4V24a4 4 0 0 1 4-4ZM18 20l6-8m6 8-6-8"/>',
 
   settings: [
     {
@@ -18,18 +34,154 @@ module.exports = {
       label: 'TMDB API key',
       type: 'password',
       credential: true,
-      help: 'TMDB answers nothing without one. A key is free from themoviedb.org.',
+      help: 'The same key a movie library uses. Free from themoviedb.org.',
     },
   ],
 
+  // Three levels, and the episode is the last of them — a file, not a folder.
   roles: [
     { id: 'show', label: 'show folder' },
     { id: 'season', label: 'season folder' },
-    { id: 'episode', label: 'episode' },
+    { id: 'episode', label: 'episode file' },
   ],
+  names,
 
-  // TV is the first type that has to rename files, which Phase 7 builds and
-  // guards. Declared false until that lands.
-  capabilities: { moves: 'folder', renamesFiles: false },
-  templates: [],
+  card: {
+    placeholder: '📺',
+    pill: 'showName',
+    pillDetail: { field: 'season', prefix: 'S' },
+    byline: 'title',
+  },
+
+  editFields: [
+    { id: 'showName', label: 'Show', required: true },
+    { id: 'season', label: 'Season', pattern: '^\\d{1,4}$', patternHelp: 'A number — 0 is specials' },
+    { id: 'episode', label: 'Episode', pattern: '^\\d{1,4}$', patternHelp: 'A number, e.g. 1' },
+    { id: 'title', label: 'Episode title', placeholder: '(none)' },
+    { id: 'showId', label: 'TMDB show ID', placeholder: '(none)', pattern: '^\\d+$', patternHelp: 'Numbers only, e.g. 136315' },
+  ],
+  searchWith: null,
+
+  // Two episodes of one show in the same season are the same episode only if
+  // they are the same number.
+  dupeFields: ['showName', 'season', 'episode'],
+  searchFields: ['showName', 'title', 'season'],
+
+  capabilities: {
+    // An episode is a file, and moving one renames it. Declared, and enforced
+    // in preflight and again in the executor.
+    moves: 'file',
+    renamesFiles: true,
+  },
+
+  // Approvable one at a time, never swept up by a bulk action. A special is
+  // filed by a convention the user may not share; a file holding two episodes
+  // cannot be renamed to one episode's name without losing the other.
+  neverBulk: ['special', 'multi_episode'],
+
+  filters: FILTERS,
+  templates: TEMPLATES,
+  tokens: TOKENS,
+
+  // --- behaviour ----------------------------------------------------------
+
+  detectItem: detect.detectItem,
+  looksLikeItemFolder: detect.looksLikeItemFolder,
+  filesIn: detect.filesIn,
+  fieldsFromName: detect.fieldsFromName,
+
+  identityOf: item => (item.episodeId ?? null),
+  externalIdOf: metadata => metadata?.episodeId ?? null,
+
+  // Everything the scan worked out that has no column of its own. The show and
+  // season come from the *path*, so an item rebuilt from its row has to carry
+  // them or it would be looked up by the abbreviation in its filename.
+  extraFor: item => ({
+    ...(item.show ? { show: item.show } : {}),
+    ...(item.seasonFolder ? { seasonFolder: item.seasonFolder } : {}),
+    ...(item.season != null ? { season: item.season } : {}),
+    ...(item.episodes?.length ? { episodes: item.episodes } : {}),
+    ...(item.absolute != null ? { absolute: item.absolute } : {}),
+    ...(item.date ? { date: item.date } : {}),
+    ...(item.sidecars?.length ? { sidecars: item.sidecars } : {}),
+  }),
+
+  classifyAll: classifier.classifyAll,
+  computeIssues,
+
+  identify: (item, cache, options) => tmdbTv.fetchMetadata(item, cache, options),
+  search: (title, narrow, options) => tmdbTv.searchTitleMulti(title, narrow, options),
+  fetchById: (id, options) => tmdbTv.fetchOneById(id, options),
+
+  async refreshById(id, cache, { tmdbApiKey } = {}) {
+    const { metadata } = await tmdbTv.fetchOneById(id, { tmdbApiKey })
+    if (metadata) {
+      cache.setBySearch(metadata.showName, null, { metadata, matchScore: 1 })
+      return true
+    }
+    return false
+  },
+
+  // Where this episode would go, and how that differs from where it is.
+  //
+  // A file already carrying the episode's own title keeps it: providers
+  // disagree about punctuation and the odd subtitle, and churning a correct
+  // name into a differently-punctuated one fixes nothing.
+  propose(item, metadata, root, { matchScore, pattern } = {}) {
+    const build = options => {
+      const proposal = tmdbTv.buildProposal(item, metadata, root, { matchScore, pattern, ...options })
+      const proposedRelativePath = path.relative(root, proposal.proposedPath)
+      return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, tv) }
+    }
+
+    const first = build()
+    if (!first.diff.title) return first
+
+    const current = parseEpisodeName(item.folderName).title
+    return current && compact(current) === compact(metadata.title)
+      ? build({ keepTitle: current })
+      : first
+  },
+
+  mergeOverrides(item, overrides = {}) {
+    const current = item.metadata ?? {}
+    const blank = value => (value === '' ? null : value)
+    const asNumber = value => {
+      const n = Number(value)
+      return Number.isInteger(n) ? n : null
+    }
+
+    const season = overrides.season !== undefined ? asNumber(overrides.season) : (current.season ?? item.season ?? null)
+    const episode = overrides.episode !== undefined ? asNumber(overrides.episode) : (current.episode ?? item.episodes?.[0] ?? null)
+
+    return {
+      showId: blank(overrides.showId ?? current.showId ?? null),
+      showName: overrides.showName ?? current.showName ?? item.show ?? '',
+      originalName: current.originalName ?? null,
+      showYear: current.showYear ?? null,
+      season,
+      episode,
+      // A hand-edited episode number is one episode, not a range: saying which
+      // one it is settles it.
+      episodes: overrides.episode !== undefined ? [episode] : (current.episodes ?? [episode]),
+      title: overrides.title !== undefined ? (overrides.title || '') : (current.title ?? ''),
+      airDate: current.airDate ?? null,
+      coverUrl: current.coverUrl ?? null,
+      episodeId: current.showId && season != null && episode != null
+        ? `${current.showId}-s${season}e${episode}`
+        : (current.episodeId ?? null),
+      source: current.source ?? 'tmdb-tv',
+    }
+  },
+
+  rebuild(item, metadata, root, { pattern } = {}) {
+    const proposal = tmdbTv.buildProposal(item, metadata, root, { pattern })
+    const proposedRelativePath = path.relative(root, proposal.proposedPath)
+    return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, tv) }
+  },
+
+  cancel: tmdbTv.cancel,
+  resetCancel: tmdbTv.resetCancel,
 }
+
+module.exports = tv

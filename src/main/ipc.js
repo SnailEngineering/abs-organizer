@@ -491,6 +491,9 @@ function registerHandlers(win, db) {
   // looks through, are both the media type's answer.
   const filtersFor = library => mediaTypes.get(library?.mediaType)?.filters ?? [filters.ALL]
   const searchFieldsFor = library => mediaTypes.get(library?.mediaType)?.searchFields
+  // Which items are approvable one at a time but never in bulk — a television
+  // special, a file holding two episodes.
+  const neverBulkFor = library => mediaTypes.get(library?.mediaType)?.neverBulk
 
   ipcMain.handle('items:filters', (_, libraryId) =>
     filters.describe(filtersFor(session.libraryOr(db, libraryId))))
@@ -515,6 +518,7 @@ function registerHandlers(win, db) {
         ...options,
         filters: filtersFor(library),
         searchFields: searchFieldsFor(library),
+        neverBulk: neverBulkFor(library),
         exclude: toRelative(root, options?.exclude),
       }),
       approved: itemsRepo.approvedCount(db, scanId),
@@ -534,6 +538,7 @@ function registerHandlers(win, db) {
       ...options,
       filters: filtersFor(library),
       searchFields: searchFieldsFor(library),
+      neverBulk: neverBulkFor(library),
       exclude: toRelative(library.rootPath, options?.exclude),
     })
   })

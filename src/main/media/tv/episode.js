@@ -137,3 +137,42 @@ module.exports = {
   parseEpisodeName, seasonFromFolder, isSpecial, isMultiEpisode,
   SEASON_FOLDER_RE, SPECIALS_FOLDER_RE,
 }
+
+// --- how two episode names compare ---------------------------------------
+
+const sameText = (a, b) => (a ?? '') === (b ?? '')
+const sameEpisodes = (a, b) =>
+  (a ?? []).length === (b ?? []).length && (a ?? []).every((n, i) => n === b[i])
+
+function compare(a, b) {
+  return {
+    season: a.season !== b.season,
+    episode: !sameEpisodes(a.episodes, b.episodes),
+    show: !sameText(a.show, b.show),
+    title: !sameText(a.title, b.title),
+  }
+}
+
+// The name parser as the shared diff consumes it.
+const names = {
+  parse: parseEpisodeName,
+  compare,
+  // Getting the season or the episode wrong files this under another episode
+  // entirely. The title is structural too, which it is not for a book: a
+  // media server reads an episode by its numbering, but a person reads the
+  // library by its names, and "S01E03.mkv" tells them nothing.
+  structural: ['season', 'episode', 'title', 'name'],
+  order: ['season', 'episode', 'show', 'title'],
+  labels: {
+    season: 'season number',
+    episode: 'episode number',
+    show: 'show name in the file',
+    title: 'episode title',
+    // The core's own two, said the way a television library would say them.
+    location: 'the show or season folder',
+    name: 'how the file is named',
+  },
+}
+
+module.exports.compare = compare
+module.exports.names = names

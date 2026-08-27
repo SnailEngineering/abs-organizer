@@ -1,5 +1,5 @@
 const { transaction, bool, nullable, json, parseJson } = require('../index')
-const { whereFor, searchText, likePattern, ALL } = require('../../filters')
+const { whereFor, searchText, likePattern, anyIssue, ALL } = require('../../filters')
 
 // One row per thing the scanner found. Everything here is relative to the
 // library root — see migration 001.
@@ -253,10 +253,18 @@ function page(db, scanId, { filter = 'all', query = '', filters, searchFields, l
   return { items: rows.map(r => row(r, issues.get(r.id) ?? [])), total, offset }
 }
 
-// A book is offerable when it would actually move somewhere and is not a
+// An item is offerable when it would actually move somewhere and is not a
 // duplicate copy the user has stood down. `exclude` carries those stood-down
 // copies; there is no column for them because the choice lives in the UI.
 const FIXABLE = `COALESCE(json_extract(item.diff, '$.changed'), 0) = 1 AND item.proposed_rel_path IS NOT NULL`
+
+// Some items are approvable one at a time but must never be swept up by a bulk
+// action: a television special, or a file holding two episodes that cannot be
+// renamed to one episode's name without losing the other. Which those are is
+// the media type's answer, given as issue codes.
+function bulkable(neverBulk) {
+  return neverBulk?.length ? `NOT ${anyIssue(neverBulk)}` : '1'
+}
 
 // A fix is "safe" when the book was identified by an exact Audible ID
 // round-trip or a near-certain title match, and the move is structural — a
@@ -273,14 +281,17 @@ function excludeClause(exclude) {
 }
 
 // What the bulk buttons need to label themselves.
-function actionCounts(db, scanId, { filter = 'all', query = '', filters, searchFields, exclude = [] } = {}) {
+function actionCounts(db, scanId, { filter = 'all', query = '', filters, searchFields, exclude = [], neverBulk } = {}) {
   const { sql, params } = conditions({ filter, query, filters, searchFields })
   const ex = excludeClause(exclude)
+  // Counted the way the buttons would actually select, so "Select safe fixes
+  // (5)" never turns out to mean three.
+  const bulk = bulkable(neverBulk)
   const row = db.prepare(`
     SELECT
-      SUM(CASE WHEN ${FIXABLE} THEN 1 ELSE 0 END) AS fixable,
-      SUM(CASE WHEN ${SAFE} THEN 1 ELSE 0 END) AS safe,
-      SUM(CASE WHEN ${SAFE} AND item.approved = 0 THEN 1 ELSE 0 END) AS unselectedSafe
+      SUM(CASE WHEN ${FIXABLE} AND ${bulk} THEN 1 ELSE 0 END) AS fixable,
+      SUM(CASE WHEN ${SAFE} AND ${bulk} THEN 1 ELSE 0 END) AS safe,
+      SUM(CASE WHEN ${SAFE} AND ${bulk} AND item.approved = 0 THEN 1 ELSE 0 END) AS unselectedSafe
     FROM item WHERE scan_id = ? AND ${sql}${ex.sql}
   `).get(scanId, ...params, ...ex.params)
   return {
@@ -296,7 +307,7 @@ function actionCounts(db, scanId, { filter = 'all', query = '', filters, searchF
 // clear the selection for what is on screen.
 const MODES = { fixable: FIXABLE, safe: SAFE }
 
-function approveMatching(db, scanId, { filter = 'all', query = '', filters, searchFields, exclude = [], mode = 'fixable' } = {}) {
+function approveMatching(db, scanId, { filter = 'all', query = '', filters, searchFields, exclude = [], mode = 'fixable', neverBulk } = {}) {
   const { sql, params } = conditions({ filter, query, filters, searchFields })
   const ex = excludeClause(exclude)
 
@@ -314,7 +325,8 @@ function approveMatching(db, scanId, { filter = 'all', query = '', filters, sear
   const info = db.prepare(`
     UPDATE item SET approved = 1
     WHERE scan_id = ? AND approved = 0 AND rel_path IN (
-      SELECT rel_path FROM item WHERE scan_id = ? AND ${sql}${ex.sql} AND ${predicate}
+      SELECT rel_path FROM item
+      WHERE scan_id = ? AND ${sql}${ex.sql} AND ${predicate} AND ${bulkable(neverBulk)}
     )
   `).run(scanId, scanId, ...params, ...ex.params)
   return info.changes

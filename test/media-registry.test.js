@@ -65,7 +65,8 @@ test('media types: only the types that need file renaming declare it', () => {
   // It is enforced in preflight and again in the executor, so declaring it is
   // the whole of the permission.
   assert.equal(mediaTypes.get('movies').capabilities.renamesFiles, true, 'a loose film is a file')
-  for (const id of ['audiobooks', 'tv', 'music']) {
+  assert.equal(mediaTypes.get('tv').capabilities.renamesFiles, true, 'an episode *is* a file')
+  for (const id of ['audiobooks', 'music']) {
     assert.equal(mediaTypes.get(id).capabilities.renamesFiles, false, `${id} does not, yet or ever`)
   }
 })
@@ -212,21 +213,21 @@ test('media types: anything that is not a preset id is the pattern itself', () =
 })
 
 test('media types: a type with no layouts yet resolves to nothing rather than guessing', () => {
-  assert.equal(mediaTypes.patternFor(mediaTypes.get('tv'), null), null)
+  assert.equal(mediaTypes.patternFor(mediaTypes.get('music'), null), null)
 })
 
 test('media types: a type that cannot scan is refused, not called half-implemented', () => {
   assert.equal(mediaTypes.ready('audiobooks').id, 'audiobooks')
-  assert.equal(mediaTypes.ready('movies').id, 'movies')
-  assert.throws(() => mediaTypes.ready('tv'), /aren't supported yet/)
+  assert.equal(mediaTypes.ready('tv').id, 'tv')
+  assert.throws(() => mediaTypes.ready('music'), /aren't supported yet/)
   assert.throws(() => mediaTypes.ready('vhs'), /unknown media type/)
 })
 
-test('media types: audiobooks and movies ship, TV and music are coming soon', () => {
-  for (const id of ['audiobooks', 'movies']) {
+test('media types: everything but music ships', () => {
+  for (const id of ['audiobooks', 'movies', 'tv']) {
     assert.equal(mediaTypes.isReady(id), true, `${id} can scan`)
   }
-  for (const id of ['tv', 'music']) {
+  for (const id of ['music']) {
     assert.equal(mediaTypes.isReady(id), false, `${id} is not scannable yet`)
   }
   assert.equal(mediaTypes.isReady('vhs'), false, 'an unknown type is never ready')
@@ -247,11 +248,11 @@ const audiobooks = () => mediaTypes.get('audiobooks')
 const state = over => mediaTypes.libraryState({ type: audiobooks(), library: { options: {} }, ...over })
 
 test('library state: a type the app cannot organise outranks everything else', () => {
-  // Even with a perfectly good scan behind it, a TV library has nothing to
+  // Even with a perfectly good scan behind it, a Music library has nothing to
   // offer yet — saying "clean" would be a lie about work that never ran.
   const s = mediaTypes.libraryState({
-    type: mediaTypes.get('tv'),
-    library: { options: { tmdbApiKey: 'abc' } },
+    type: mediaTypes.get('music'),
+    library: { options: {} },
     scan: { status: 'done' },
     issues: 0,
   })
