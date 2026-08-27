@@ -1,14 +1,14 @@
 // How a movie folder's name is read: `Inception (2010)`, and everything a
 // real library actually contains instead.
 //
+const { VIDEO_EXTENSION_RE, unseparate, stripNoise, tidy } = require('../release-noise')
+
 // Scene releases carry more punctuation than title —
 // `The.Matrix.1999.2160p.UHD.BluRay.x265-TERMINAL` — and the parts that matter
 // are the two at the front. Everything after the year is noise: resolution,
 // source, codec, audio format, release group. It is stripped rather than
 // searched on, because a provider tolerates a missing word far better than it
 // tolerates "2160p UHD BluRay x265".
-
-const VIDEO_EXTENSION_RE = /\.(mkv|mp4|avi|m4v|mov|wmv|flv|webm|mpg|mpeg|m2ts|ts|iso|divx|vob)$/i
 
 // Film starts in 1888 and a library can hold a title announced a few years
 // out. Anything outside that is a number that merely looks like a year —
@@ -45,38 +45,11 @@ const EDITIONS = [
   ['IMAX', /\bimax\b/i],
 ]
 
-// Everything that describes the file rather than the film. Order does not
-// matter; each is removed wherever it appears once the year has been found.
-const NOISE = [
-  /\b\d{3,4}[pi]\b/i,                                    // 720p, 1080i
-  /\b(?:4k|8k|uhd|fhd|hd|sd)\b/i,
-  /\b(?:blu-?ray|b[dr]-?rip|bd-?remux|remux|web-?dl|web-?rip|web|hd-?tv|hd-?rip|dvd-?rip|dvd-?scr|dvd|screener|telesync|cam|r5)\b/i,
-  /\b(?:x\.?26[45]|h\.?26[45]|hevc|avc|xvid|divx|mpeg-?[24])\b/i,
-  /\b(?:10-?bit|8-?bit|hdr10\+?|hdr|dolby\s*vision|dv|sdr)\b/i,
-  /\b(?:aac|ac-?3|e-?ac-?3|dts(?:-?hd)?(?:-?ma)?|true-?hd|atmos|opus|flac|mp3)\b/i,
-  /\b(?:dd\+?|ddp?)\s*[257][\.\s]\d\b/i,
-  /\b[257][\.\s][01]\b/,                                  // bare 5.1 / 7.1 / 2.0
-  /\b(?:proper|repack|internal|limited|multi|dual[\s-]?audio|subbed|dubbed|hardsub|retail)\b/i,
-  /\b(?:yts(?:\.(?:mx|ag|lt))?|yify|rarbg|ettv|eztv|fgt|evo|sparks|amiable|geckos|ntb|cmrg)\b/i,
-]
-
 const currentYear = () => new Date().getFullYear()
 
 function isYear(n) {
   const y = Number(n)
   return Number.isInteger(y) && y >= FIRST_FILM_YEAR && y <= currentYear() + YEARS_AHEAD
-}
-
-// Scene names use dots or underscores where a title has spaces. Converting
-// unconditionally would take "S.W.A.T." apart, so it happens only when the
-// separators clearly outnumber the spaces.
-function unseparate(s) {
-  const spaces = (s.match(/ /g) ?? []).length
-  const dots = (s.match(/\./g) ?? []).length
-  const unders = (s.match(/_/g) ?? []).length
-  let out = unders > 0 ? s.replace(/_/g, ' ') : s
-  if (dots > spaces) out = out.replace(/\./g, ' ')
-  return out.replace(/\s+/g, ' ').trim()
 }
 
 // The year, and where in the string it was found. A parenthesised year is
@@ -97,12 +70,6 @@ function findYear(s) {
   return last
 }
 
-function stripNoise(s) {
-  let out = s
-  for (const re of NOISE) out = out.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), ' ')
-  return out
-}
-
 // A release group is whatever follows the last hyphen once the noise is gone —
 // "-SPARKS", "-TERMINAL". Three things keep this off real titles, because
 // "Alien - Covenant", "Spider-Man" and "X-MEN" all have the same shape:
@@ -117,15 +84,6 @@ function stripReleaseGroup(s) {
   const stripped = s.replace(/(?<=\S)\s*-\s*[A-Z0-9]{2,15}\s*$/, '')
   if (stripped === s) return s
   return stripped.trim().split(/\s+/).length > 1 ? stripped : s
-}
-
-function tidy(s) {
-  return String(s)
-    .replace(/[([{]\s*[)\]}]/g, ' ')      // brackets left empty by what was removed
-    .replace(/\s+/g, ' ')
-    .replace(/^[\s.\-_,:;]+/, '')
-    .replace(/[\s.\-_,:;]+$/, '')
-    .trim()
 }
 
 // Split "Inception (2010) Extended [1080p]" into the parts a proposal is built
