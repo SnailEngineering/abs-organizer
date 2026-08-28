@@ -17,7 +17,6 @@ const { diffVocabulary, storedDiff } = require('./structure')
 // cannot inherit or clobber the first one's, and their defaults come from the
 // type rather than from a constant here.
 
-const DEFAULT_LIBRARY_PATH = '/Volumes/CoyoteLake/Audiobooks'
 // The type `ensureLibrary` assumes when the caller does not say. It exists for
 // one caller — the rescan path, which is always rescanning a library that
 // already has a type — and not as a statement about what libraries are.
@@ -383,5 +382,5 @@ module.exports = {
   mediaTypeList, describeTypeFor, libraryCards, addLibrary, removeLibrary,
   currentScan, describeScan, clearScans, scanSummary,
   toItem, toRecord, relativeWithin,
-  DEFAULT_LIBRARY_PATH, MEDIA_TYPE, ACTIVE_LIBRARY,
+  MEDIA_TYPE, ACTIVE_LIBRARY,
 }

@@ -12,7 +12,7 @@ const scansRepo = require('../src/main/db/repo/scans')
 const itemsRepo = require('../src/main/db/repo/items')
 const cacheRepo = require('../src/main/db/repo/cache')
 
-const ROOT = '/Volumes/CoyoteLake/Audiobooks'
+const ROOT = '/Volumes/NAS/Audiobooks'
 const SCANNED_AT = '2026-08-26T00:19:04.782Z'
 const OLD_FETCH = '2026-01-02T03:04:05.000Z'
 // Recent enough that the ninety-day staleness rule still serves it back.

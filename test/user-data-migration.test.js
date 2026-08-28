@@ -24,7 +24,7 @@ function support() {
 }
 
 const LEGACY_FILES = {
-  'settings.json': '{"libraryPath":"/Volumes/CoyoteLake/Audiobooks","region":"us"}',
+  'settings.json': '{"libraryPath":"/Volumes/NAS/Audiobooks","region":"us"}',
   'session.json': '{"version":2,"books":[]}',
   'metadata-cache.json': '{"version":1,"byAsin":{},"bySearch":{}}',
 }

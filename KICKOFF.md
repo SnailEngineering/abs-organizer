@@ -39,8 +39,8 @@ try to run the whole plan in one sitting.
 
 ## Safety
 
-This tool moves folders on disk. The user's real library is at `/Volumes/CoyoteLake/Audiobooks`
-and it is **not** a test fixture.
+This tool moves folders on disk. The user's real libraries are mounted under `/Volumes` and they
+are **not** test fixtures.
 
 - Never point an execute, undo, or destructive filesystem operation at a real library path.
 - Build scan/move fixtures in a temp directory. The existing tests show the pattern

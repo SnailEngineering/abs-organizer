@@ -5,7 +5,7 @@ const homeFile = libraryTheme === 'light' ? 'snail-wrangler-home-light.html' : '
 
 const libraryScreens = {
   music: {
-    title: 'Music', service: 'Plex · Jellyfin', path: '/Volumes/CoyoteLake/Music', issueCount: '642', issueLabel: 'need attention',
+    title: 'Music', service: 'Plex · Jellyfin', path: '/Volumes/NAS/Music', issueCount: '642', issueLabel: 'need attention',
     overview: [['Tracks', '18,472'], ['Albums', '1,286'], ['Need attention', '642', 'problem'], ['Last scanned', 'Yesterday, 10:42 PM']],
     notice: '642 proposed fixes are ready to review. Folder changes stay a dry run until you approve them.',
     issues: [
@@ -16,7 +16,7 @@ const libraryScreens = {
     ],
   },
   movies: {
-    title: 'Movies', service: 'Plex · Jellyfin', path: '/Volumes/CoyoteLake/Movies', issueCount: '73', issueLabel: 'need attention',
+    title: 'Movies', service: 'Plex · Jellyfin', path: '/Volumes/NAS/Movies', issueCount: '73', issueLabel: 'need attention',
     overview: [['Movies', '1,284'], ['Duplicates', '16'], ['Need attention', '73', 'problem'], ['Last scanned', 'Aug 23, 6:08 PM']],
     notice: '73 proposed fixes are ready to review, including 16 potential duplicates that need a keeper selected.',
     issues: [
@@ -27,7 +27,7 @@ const libraryScreens = {
     ],
   },
   tv: {
-    title: 'TV shows', service: 'Plex · Jellyfin', path: '/Volumes/CoyoteLake/TV Shows', issueCount: '114', issueLabel: 'need attention',
+    title: 'TV shows', service: 'Plex · Jellyfin', path: '/Volumes/NAS/TV Shows', issueCount: '114', issueLabel: 'need attention',
     overview: [['Shows', '218'], ['Episodes', '3,916'], ['Need attention', '114', 'problem'], ['Last scanned', 'Aug 22, 9:31 PM']],
     notice: '114 proposed fixes are ready to review. Specials and multi-episode files are kept out of bulk actions.',
     issues: [

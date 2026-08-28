@@ -109,7 +109,7 @@ export default function AddLibrary({ types, onCancel, onAdded }) {
                 value={rootPath}
                 autoFocus
                 spellCheck={false}
-                placeholder="/Volumes/CoyoteLake/Audiobooks"
+                placeholder="/Volumes/NAS/Audiobooks"
                 aria-label="Library folder"
                 onChange={e => { setRootPath(e.target.value); setCheck(null) }}
                 onKeyDown={e => e.key === 'Enter' && verifyFolder()}

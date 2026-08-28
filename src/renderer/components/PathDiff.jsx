@@ -4,7 +4,7 @@ import React from 'react'
 // the segments that actually change picked out.
 //
 // The absolute paths these replace were truncated from the right, so every
-// line read "/Volumes/CoyoteLake/Audiobooks/Brandon Sander…" — the prefix is
+// line read "/Volumes/NAS/Audiobooks/Brandon Sander…" — the prefix is
 // identical on every row, and the part that differs is the part that got cut.
 
 const SEP = /[\\/]/

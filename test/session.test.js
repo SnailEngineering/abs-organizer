@@ -17,7 +17,7 @@ const audiobooks = require('../src/main/media/audiobooks')
 // asks for the whole library, so what is pinned here is the shape of one item
 // and the shape of the scan summary around it.
 
-const ROOT = '/Volumes/CoyoteLake/Audiobooks'
+const ROOT = '/Volumes/NAS/Audiobooks'
 
 function fresh() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-session-'))
@@ -374,7 +374,7 @@ test('session: the fourth metric is the type-specific one, and only when it can 
 
   // The count is per provider, so a second library's empty cache is a zero of
   // its own rather than the audiobook one showing through.
-  session.addLibrary(db, { mediaType: 'music', rootPath: '/Volumes/CoyoteLake/Music' })
+  session.addLibrary(db, { mediaType: 'music', rootPath: '/Volumes/NAS/Music' })
   const music = session.libraryCards(db).find(c => c.type.id === 'music')
   assert.equal(music.type.metric.id, 'cachedLookups')
   assert.equal(music.metrics.extra, 0)
@@ -396,7 +396,7 @@ test('session: adding a library that is already there opens it instead of forkin
 
 test('session: one root can hold two libraries of different types', () => {
   const db = fresh()
-  const shared = '/Volumes/CoyoteLake/Media'
+  const shared = '/Volumes/NAS/Media'
   session.addLibrary(db, { mediaType: 'movies', rootPath: shared })
   const tv = session.addLibrary(db, { mediaType: 'tv', rootPath: shared })
 
@@ -407,7 +407,7 @@ test('session: one root can hold two libraries of different types', () => {
 
 test('session: a library with no name given is named after its type', () => {
   const db = fresh()
-  const { library } = session.addLibrary(db, { mediaType: 'music', rootPath: '/Volumes/CoyoteLake/Music', name: '  ' })
+  const { library } = session.addLibrary(db, { mediaType: 'music', rootPath: '/Volumes/NAS/Music', name: '  ' })
   assert.equal(library.name, 'Music')
   db.close()
 })
@@ -418,7 +418,7 @@ test('session: a new library starts with its type\'s declared defaults', () => {
   assert.equal(plain.library.options.region, 'us')
 
   const chosen = session.addLibrary(db, {
-    mediaType: 'audiobooks', rootPath: '/Volumes/CoyoteLake/UK Books', options: { region: 'uk' },
+    mediaType: 'audiobooks', rootPath: '/Volumes/NAS/UK Books', options: { region: 'uk' },
   })
   assert.equal(chosen.library.options.region, 'uk', 'what the flow was told wins over the default')
   db.close()
@@ -434,7 +434,7 @@ test('session: an unknown media type is refused rather than stored', () => {
 test('session: removing a library takes its scan with it and hands over the active slot', () => {
   const db = fresh()
   const { library, scanId } = seeded(db, [item('Author/Book')])
-  const other = session.addLibrary(db, { mediaType: 'movies', rootPath: '/Volumes/CoyoteLake/Movies' })
+  const other = session.addLibrary(db, { mediaType: 'movies', rootPath: '/Volumes/NAS/Movies' })
   session.setActive(db, library.id)
 
   assert.equal(session.removeLibrary(db, library.id), true)

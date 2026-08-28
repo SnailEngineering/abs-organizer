@@ -27,7 +27,7 @@ function fresh() {
   return open(path.join(dir, 'snail-wrangler.db'))
 }
 
-function seed(db, { rootPath = '/Volumes/CoyoteLake/Audiobooks' } = {}) {
+function seed(db, { rootPath = '/Volumes/NAS/Audiobooks' } = {}) {
   const library = libraries.ensure(db, { mediaType: 'audiobooks', name: 'Audiobooks', rootPath })
   const scanId = scans.start(db, library.id, { status: 'enriching' })
   return { library, scanId }

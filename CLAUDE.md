@@ -128,9 +128,11 @@ Rules:
 
 ## Library location
 
-The user's audiobook library is a NAS mounted at `/Volumes/CoyoteLake/Audiobooks`. It is real data,
-not a fixture — never point an execute, undo or destructive filesystem operation at it. Library
-roots are configurable per library in app settings.
+The user's libraries live on a NAS mounted under `/Volumes`. Every configured library root is
+real data, not a fixture — never point an execute, undo or destructive filesystem operation at
+one, and build scan and move fixtures in a temp directory instead. Library roots are configurable
+per library in app settings; the real volume and paths are deliberately not written down here, so
+do not add them back.
 
 ## Known problem patterns to detect and fix (audiobooks)
 
