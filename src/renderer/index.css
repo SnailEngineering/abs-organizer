@@ -611,7 +611,7 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
   color: var(--text); font-size: 0.92rem; font-weight: 680; letter-spacing: -0.015em;
 }
 .snail {
-  width: 30px; height: 25px; color: var(--accent);
+  width: 29px; height: 26px; color: var(--accent);
   fill: none; stroke: currentColor; stroke-width: 2.6;
   stroke-linecap: round; stroke-linejoin: round;
 }

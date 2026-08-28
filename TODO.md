@@ -300,16 +300,27 @@ left behind that the rest of the plan depends on is noted here or in the appendi
 
 ## Phase 10 — Ship
 
-- [ ] **App icon.** `design-sprint/app-icon-maybe.png` is the chosen direction — a snail shell
+- [x] **App icon.** `design-sprint/app-icon-maybe.png` was the chosen direction — a snail shell
       spiral fused with a stack of folder tabs, in the app's purple/magenta on deep purple. Four
-      alternates sit in `design-sprint/icon-options/`. Prep needed before it can ship:
-  - [ ] The source is **1254×1254 RGB with no alpha channel** and the rounded-square is baked in
-        against black. macOS will render those corners as black — the corners must be made
-        transparent, and the artwork inset to Apple's icon grid rather than bleeding to the edge
-  - [ ] Export `build/icon.png` at 1024×1024 with alpha; electron-builder generates the `.icns`,
-        `.ico` and Linux sizes from it
-  - [ ] Reuse the spiral as the in-app brand mark, replacing the inline SVG snail lifted from
-        `design-sprint/home-screen.js`
+      alternates sit in `design-sprint/icon-options/`. `build/make-icon.sh` regenerates the icon
+      from that source; the constants in it were measured off the art and are the reason it is a
+      script rather than a one-liner:
+  - [x] The source was **1254×1254 RGB with no alpha channel**, its rounded square baked against
+        black and its own edges soft over ~25px, so the shape is rebuilt rather than reused. The
+        tile's black corners and soft rim are replaced with a synthesized gradient matching the
+        tile's own background (`srgb(22,2,76)` → `srgb(17,1,58)`), feathered so the seam lands on
+        near-flat dark purple and does not show. Cropping into the art instead was tried and
+        rejected: it cut the artwork's margins from 8.5% to 2%
+  - [x] The body is inset to Apple's grid — 824×824 centred on a 1024 canvas — and shaped with a
+        **continuous-curve squircle**, not a circular round-rect, at Apple's 185.4 radius and 0.6
+        corner smoothing. A subtle drop shadow matches what Apple's own icons carry
+  - [x] `build/icon.png` exported at 1024×1024, 8-bit with alpha. Verified end to end: a `--dir`
+        mac build generates `icon.icns` at 1024 with its alpha intact
+  - [x] The spiral is now the in-app brand mark (`src/renderer/components/BrandMark.jsx`),
+        replacing the inline SVG snail lifted from `design-sprint/home-screen.js`. It is one
+        stroke — five chained half-circles of growing radius — so it holds together down to 16px
+        and in a single colour. The folder tabs were tried alongside it and dropped; at 26px they
+        read as motion lines, not folders
 - [x] **Rename the GitHub repo** `abs-organizer` → `snail-wrangler` (deferred here from Phase 0),
       then update `homepage`, `repository` and the `User-Agent` URL in `src/main/http.js`, and
       `git remote set-url origin` locally. The `abs-organizer` references that remain are the
