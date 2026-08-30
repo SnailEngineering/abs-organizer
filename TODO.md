@@ -327,8 +327,9 @@ left behind that the rest of the plan depends on is noted here or in the appendi
       *userData* ones — `LEGACY_DIR_NAMES` in `user-data-migration.js` and its tests — and they name
       a directory on disk that is still called that. They must not be renamed with the repo
 - [ ] DMG background for the new name
-- [ ] README rewrite: what it does, the four types, the safety model, how undo works
-- [ ] First-run experience: no libraries, clear next step
+- [x] README rewrite: what it does, the four types, the safety model, how undo works
+- [x] First-run experience: no libraries, clear next step — the empty-state copy and the add-folder
+      placeholder both still said "audiobooks" after Movies/TV/Music shipped
 - [ ] Verify `git clone && npm install && npm start` on a clean machine — the whole point
 - [ ] `npm run dist` for macOS / Windows / Linux under the new appId
 - [ ] Bump to `0.2.0`

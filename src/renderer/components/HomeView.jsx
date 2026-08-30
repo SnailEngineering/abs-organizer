@@ -128,8 +128,9 @@ export default function HomeView({ cards, theme, error, onThemeChange, onAdd, on
           <div className="home-empty">
             <h3>No libraries yet</h3>
             <p>
-              Add the folder your audiobooks live in. Snail Wrangler reads it, looks each book
-              up, and proposes a tidier layout — nothing moves until you approve it.
+              Add the folder an audiobook, movie, TV or music library lives in. Snail Wrangler
+              reads it, looks each item up, and proposes a tidier layout — nothing moves until
+              you approve it.
             </p>
             <button className="primary" onClick={onAdd}>+ Add library</button>
           </div>
