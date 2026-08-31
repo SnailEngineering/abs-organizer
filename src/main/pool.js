@@ -11,6 +11,7 @@
 async function mapPool(items, limit, fn, { onProgress, isCancelled } = {}) {
   const list = [...items]
   const out = new Array(list.length)
+  const filled = new Array(list.length).fill(false)
   const width = Math.max(1, Math.min(Math.trunc(limit) || 1, list.length))
   let next = 0
   let done = 0
@@ -20,13 +21,17 @@ async function mapPool(items, limit, fn, { onProgress, isCancelled } = {}) {
       if (isCancelled?.()) return
       const i = next++
       out[i] = await fn(list[i], i)
+      filled[i] = true
       done++
       onProgress?.(done, list.length)
     }
   }
 
   await Promise.all(Array.from({ length: width }, worker))
-  return out
+  // A cancellation mid-run leaves later slots untouched. Dropping them rather
+  // than returning holes keeps every caller's `for`/`.map()` over the result
+  // safe without each one having to know cancellation can happen at all.
+  return out.filter((_, i) => filled[i])
 }
 
 module.exports = { mapPool }

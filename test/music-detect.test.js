@@ -119,9 +119,10 @@ test('music: an empty folder is reported, not walked forever', async () => {
 
 // The tags a fixture pretends its files have, so the classifier can be
 // exercised without writing real audio to disk for every case.
-function withStubbedTags(byName) {
+function withStubbedTags(byName, { onRead } = {}) {
   tags.useLibrary({
     parseFile: async file => {
+      onRead?.(file)
       const common = byName[path.basename(file)] ?? {}
       return { common, format: {} }
     },
@@ -259,4 +260,26 @@ test('music: one album is summarised once, however many tracks are on it', () =>
   assert.equal(album.albumArtist, 'The Beatles')
   assert.equal(album.year, '1969')
   assert.equal(album.multiDisc, false)
+})
+
+test('music: cancelling mid tag-read does not crash on the untouched tail', async () => {
+  // mapPool used to leave a hole for every track whose tag read never
+  // started; classifyAll's `for...of` over that array then dereferenced
+  // `undefined` in albumKeyOf and threw. Cancel is a normal thing to do
+  // partway through reading eighteen thousand files' tags.
+  const names = Array.from({ length: 6 }, (_, i) => `${String(i + 1).padStart(2, '0')} - t.flac`)
+  let reads = 0
+  withStubbedTags(
+    Object.fromEntries(names.map((n, i) => [
+      n, { albumartist: 'The Beatles', album: 'Abbey Road', title: `t${i}`, track: { no: i + 1 } },
+    ])),
+    { onRead: () => { reads++ } }
+  )
+  const root = fixture(names.map(n => path.join('The Beatles', 'Abbey Road', n)))
+  const { items } = await walk(root)
+
+  const out = await classifyAll(items, { concurrency: 1, isCancelled: () => reads >= 2 })
+
+  assert.ok(out.length > 0 && out.length < items.length, 'the unread tail is dropped, not kept as holes')
+  assert.ok(out.every(i => i !== undefined))
 })

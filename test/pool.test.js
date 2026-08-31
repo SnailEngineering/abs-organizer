@@ -44,7 +44,11 @@ test('pool: cancelling stops handing out work', async () => {
   }, { isCancelled: () => cancelled })
 
   assert.ok(started < 100, 'the rest were never started')
-  assert.equal(out.length, 100, 'the shape is kept; the tail is simply empty')
+  // Not a hole-filled array of length 100: a caller iterating the result with
+  // a plain `for...of` or `.map()` should never have to know cancellation
+  // happened at all, so the unstarted tail is dropped rather than left empty.
+  assert.ok(out.length < 100, 'the unstarted tail is dropped, not left as holes')
+  assert.ok(out.every(v => v !== undefined), 'nothing in the result is a hole')
 })
 
 test('pool: progress is reported as each one lands', async () => {
