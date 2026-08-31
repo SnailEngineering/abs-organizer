@@ -46,6 +46,23 @@ test('moveFolder: never touches files inside the book folder', async () => {
   assert.deepEqual(fs.readdirSync(to).sort(), ['01 track.mp3', 'cover.jpg', 'metadata.json'])
 })
 
+test('moveFolder: preflight approves a case-only rename, and the executor must not then refuse it', async () => {
+  // On a case-insensitive volume `to` already exists and is `from` itself —
+  // preflight's sameEntry() check knows that; the executor used to reject it
+  // anyway with a plain existsSync(to), so a capitalisation fix could pass
+  // review and then fail at execute time.
+  const root = tmpLib()
+  const from = mkBook(root, path.join('Author', 'brandon sanderson'))
+  const to = path.join(root, 'Author', 'Brandon Sanderson')
+
+  const result = await moveFolder({ path: from, proposedPath: to }, root, planBatch(root, [{ path: from, proposedPath: to }]))
+
+  // Only meaningful where the filesystem is case-insensitive (macOS, Windows);
+  // elsewhere `to` never existed in the first place and this was always fine.
+  assert.equal(result.status, 'moved', result.reason)
+  assert.ok(fs.existsSync(path.join(to, 'a.m4b')))
+})
+
 test('moveFolder: refuses an occupied destination without disturbing it', async () => {
   const root = tmpLib()
   const from = mkBook(root, 'Source', ['from.m4b'])

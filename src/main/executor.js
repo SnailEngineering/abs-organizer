@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { isInsideRoot } = require('./paths')
 const { fileMoves } = require('../shared/sidecars.mjs')
+const { sameEntry } = require('./preflight')
 
 // moves.log is an append-only event journal, one JSON object per line:
 //   { event: 'planned'|'moved'|'failed'|'skipped'|'undone',
@@ -149,7 +150,10 @@ async function moveFolder(proposal, libraryPath, batchId) {
   try {
     fs.mkdirSync(path.dirname(to), { recursive: true })
 
-    if (fs.existsSync(to)) {
+    // On a case-insensitive volume, `to` can already exist and be `from`
+    // itself — that is exactly the capitalisation fix this tool proposes, not
+    // a real collision. Preflight already lets it through with the same check.
+    if (fs.existsSync(to) && !sameEntry(from, to)) {
       record(libraryPath, batchId, { event: 'failed', from, to, kind: 'folder', reason: 'destination already exists' })
       return { from, to, status: 'error', reason: 'destination already exists' }
     }
@@ -213,8 +217,11 @@ async function moveFile(proposal, libraryPath, batchId, { renamesFiles = false }
     fs.mkdirSync(path.dirname(to), { recursive: true })
     for (const move of moves) {
       // Checked again here rather than trusted from preflight: a sidecar's
-      // destination can be taken by the file moved a line earlier.
-      if (fs.existsSync(move.to)) throw new Error(`destination already exists: ${path.basename(move.to)}`)
+      // destination can be taken by the file moved a line earlier. Excludes
+      // the case-only-rename case, the same way the folder move does above.
+      if (fs.existsSync(move.to) && !sameEntry(move.from, move.to)) {
+        throw new Error(`destination already exists: ${path.basename(move.to)}`)
+      }
       fs.renameSync(move.from, move.to)
       done.push(move)
     }

@@ -212,4 +212,4 @@ function preflight(approved, trusted, libraryPath, { looksLikeItemFolder, capabi
   })
 }
 
-module.exports = { preflight }
+module.exports = { preflight, sameEntry }

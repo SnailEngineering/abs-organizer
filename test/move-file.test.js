@@ -144,6 +144,22 @@ test('move file: a proposal that changes nothing is skipped, not moved', async (
   assert.equal(result.status, 'skipped')
 })
 
+test('move file: a case-only rename is not a collision with itself', async () => {
+  // On a case-insensitive volume the destination already exists and is the
+  // source itself — that is the capitalisation fix being proposed, not a
+  // real collision. Only meaningful where the filesystem is case-insensitive
+  // (macOS, Windows); elsewhere `to` never existed and this was always fine.
+  const root = fixture(['inception (2010).mkv'])
+  const result = await executor.moveFile({
+    kind: 'file',
+    path: here(root, 'inception (2010).mkv'),
+    proposedPath: here(root, 'Inception (2010).mkv'),
+  }, root, 'b1', ALLOWED)
+
+  assert.equal(result.status, 'moved', result.reason)
+  assert.ok(fs.existsSync(here(root, 'Inception (2010).mkv')))
+})
+
 // --- the whole set, or none of it ----------------------------------------
 
 test('move file: a blocked companion puts the film back where it was', async () => {
