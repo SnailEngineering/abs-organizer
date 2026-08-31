@@ -10,10 +10,22 @@ const { importLegacyJson } = require('./db/import-json')
 const isDev = !app.isPackaged
 const DEV_ORIGIN = 'http://localhost:5173'
 
-// Cover art comes from Audible's image CDN; everything else the renderer needs
-// is bundled. Network calls all happen in the main process, so the renderer
-// has no reason to reach anywhere else.
-const IMAGE_HOSTS = 'https://m.media-amazon.com https://*.media-amazon.com https://*.ssl-images-amazon.com'
+// Cover art per media type: Audible's CDN for audiobooks, TMDB's own image
+// host for movies and TV, and the Internet Archive's Cover Art Archive for
+// music. The archive.org entries are both load-bearing, not redundant —
+// coverartarchive.org 307s to a bare archive.org URL, which itself 302s to
+// whichever numbered subdomain actually has the bytes (dn710101.ca.archive.org
+// and the like), so the wildcard covers the hop the bare origin cannot.
+// Everything else the renderer needs is bundled; network calls all happen in
+// the main process, so the renderer has no reason to reach anywhere else.
+const IMAGE_HOSTS = [
+  'https://m.media-amazon.com',
+  'https://*.media-amazon.com',
+  'https://*.ssl-images-amazon.com',
+  'https://image.themoviedb.org',
+  'https://archive.org',
+  'https://*.archive.org',
+].join(' ')
 
 function contentSecurityPolicy() {
   if (isDev) {
