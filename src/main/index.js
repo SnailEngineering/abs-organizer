@@ -22,7 +22,7 @@ const IMAGE_HOSTS = [
   'https://m.media-amazon.com',
   'https://*.media-amazon.com',
   'https://*.ssl-images-amazon.com',
-  'https://image.themoviedb.org',
+  'https://image.tmdb.org',
   'https://archive.org',
   'https://*.archive.org',
 ].join(' ')

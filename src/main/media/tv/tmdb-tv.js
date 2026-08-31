@@ -5,7 +5,7 @@ const { render } = require('../../templates')
 const { TOKENS, DEFAULT_PATTERN } = require('./layout')
 
 const BASE_URL = 'https://api.themoviedb.org/3'
-const IMAGE_BASE = 'https://image.themoviedb.org/t/p/w342'
+const IMAGE_BASE = 'https://image.tmdb.org/t/p/w342'
 const REQUEST_INTERVAL_MS = 250
 
 // A show's name is a much stronger signal than a film's: there is usually one

@@ -7,7 +7,7 @@ const { parseMovieFolder } = require('./folder-name')
 
 const BASE_URL = 'https://api.themoviedb.org/3'
 // TMDB serves posters from its own image host, at a size chosen by path.
-const IMAGE_BASE = 'https://image.themoviedb.org/t/p/w342'
+const IMAGE_BASE = 'https://image.tmdb.org/t/p/w342'
 
 // TMDB asks for reasonable use rather than publishing a hard ceiling. Four a
 // second is far below anything they would notice and still walks a
