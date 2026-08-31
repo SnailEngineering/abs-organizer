@@ -107,6 +107,26 @@ export default function App() {
     }
   }
 
+  // Discarding the scan wipes carryOverFrom's memory, so every item is
+  // identified again rather than skipped as already-resolved — the fix for a
+  // match that carried a wrong answer forward across every rescan since. The
+  // provider cache is left alone: anything it already has still answers
+  // instantly, so this stays cheap even for a library that is mostly right.
+  async function runDiscardRescan(card) {
+    await window.electron.clearScan(card.id)
+    await runScan(card)
+  }
+
+  // The two-step reset from Library Settings, collapsed into one button:
+  // clear the provider cache too, so a wrong *cached* answer — not just a
+  // wrong match carried forward — cannot be reused either. Expensive: every
+  // item is re-fetched from the provider, one request a second.
+  async function runHardRescan(card) {
+    await window.electron.clearCache(card.id)
+    await window.electron.clearScan(card.id)
+    await runScan(card)
+  }
+
   function openSettings(card) {
     setActiveId(card.id)
     setView('settings')
@@ -211,7 +231,12 @@ export default function App() {
           scanning={scanningId === activeId}
           enrichProgress={enrichProgress}
           onExecute={requestExecute}
-          onRescan={() => active && runScan(active)}
+          onRescan={mode => {
+            if (!active) return
+            if (mode === 'hard') return runHardRescan(active)
+            if (mode === 'discard') return runDiscardRescan(active)
+            return runScan(active)
+          }}
           onBack={goHome}
           onStopEnriching={() => window.electron.cancelScan(activeId)}
           error={error}

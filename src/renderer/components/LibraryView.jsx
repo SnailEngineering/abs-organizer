@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import ItemCard from './ItemCard'
 import EditDrawer from './EditDrawer'
+import RescanDialog from './RescanDialog'
 import useListNavigation from './useListNavigation'
 import FilterBar from './FilterBar'
 import { duplicateInfoFor } from '../../shared/duplicates.mjs'
@@ -35,6 +36,7 @@ export default function LibraryView({
   const [keepChoices, setKeepChoices] = useState(() => new Map())
   const [editingPath, setEditingPath] = useState(null)
   const [exported, setExported] = useState(null)
+  const [rescanning, setRescanning] = useState(false)
   const searchRef = useRef(null)
   const refreshTimer = useRef(null)
   const loadingMore = useRef(false)
@@ -280,7 +282,9 @@ export default function LibraryView({
             spellCheck={false}
             aria-label="Search library"
           />
-          <button onClick={onRescan} disabled={scanning}>{scanning ? 'Scanning…' : 'Re-scan'}</button>
+          <button onClick={() => setRescanning(true)} disabled={scanning}>
+            {scanning ? 'Scanning…' : 'Re-scan'}
+          </button>
           <button onClick={() => bulk('safe')} disabled={actions.unselectedSafe === 0}>
             Select safe fixes{actions.unselectedSafe > 0 ? ` (${actions.unselectedSafe})` : ''}
           </button>
@@ -314,7 +318,7 @@ export default function LibraryView({
           Metadata lookup stopped early — <strong>{scanInfo.analysed}</strong> of{' '}
           <strong>{scanInfo.discovered}</strong> {(type?.unit ?? 'items').toLowerCase()} were looked up. The rest have not been
           checked yet.
-          <button className="link-btn" onClick={onRescan} disabled={scanning}>Finish the lookups</button>
+          <button className="link-btn" onClick={() => onRescan('soft')} disabled={scanning}>Finish the lookups</button>
         </div>
       )}
 
@@ -371,6 +375,15 @@ export default function LibraryView({
         <kbd>j</kbd><kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>e</kbd> edit ·
         {' '}<kbd>/</kbd> search · <kbd>g</kbd>/<kbd>G</kbd> top/bottom
       </div>
+
+      {rescanning && (
+        <RescanDialog
+          libraryId={libraryId}
+          type={type}
+          onCancel={() => setRescanning(false)}
+          onConfirm={mode => { setRescanning(false); onRescan(mode) }}
+        />
+      )}
 
       {editingItem && (
         <EditDrawer
