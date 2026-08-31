@@ -191,7 +191,15 @@ function registerHandlers(win, db) {
   async function enrichItem(item, run, carriedOver) {
     const { type, cache, libraryPath, options, pattern } = run
     const identity = type.identityOf?.(item) ?? null
-    const cached = (identity && carriedOver.get(identity)) || carriedOver.get(item.relativePath) || null
+    // The relPath fallback exists for an item with no identity of its own —
+    // one only ever resolved by title search, which has nothing else to key
+    // a carry-over on. An item that *has* an identity but no entry under it
+    // has just told us something an earlier scan didn't act on: the folder
+    // now carries an id (freshly typed in, corrected, or newly extracted)
+    // that disagrees with whatever the last scan matched it to by path. That
+    // is exactly the shape of a bad title-search match calcifying across
+    // every rescan forever — the fix has to re-identify, not carry it over.
+    const cached = (identity && carriedOver.get(identity)) || (identity == null && carriedOver.get(item.relativePath)) || null
 
     let metadata = cached
     let lookupError = null

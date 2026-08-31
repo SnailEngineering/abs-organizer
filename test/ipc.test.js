@@ -448,6 +448,62 @@ test('ipc: an audiobook library can never be handed a file operation', async () 
   db.close()
 })
 
+test('ipc: a folder\'s own id wins a rescan, even over a stale wrong match', async () => {
+  // The regression this guards: an item once matched wrongly by title search
+  // — its id lookup missed, or predated the numeric-id form being extracted
+  // at all — stayed wrong on every rescan after, because carrying an
+  // unmoved item forward by its relative path skipped re-identifying it
+  // entirely. Two real audiobooks can share a title exactly ("Honourbound"
+  // by Helen Harper, and unrelatedly by Rachel Harrison), so a fuzzy search
+  // has no way back to the right one on its own — only the folder's own id
+  // does, and it has to actually be asked again once it can answer.
+  const { db, invoke } = harness()
+  const cacheRepo = require('../src/main/db/repo/cache')
+  const cache = cacheRepo.forProvider(db, 'audnexus')
+  const root = tempDir('honourbound')
+  const folderRel = path.join('Books', 'Honourbound [1789992478]')
+  fs.mkdirSync(path.join(root, folderRel), { recursive: true })
+  fs.writeFileSync(path.join(root, folderRel, '01.m4b'), 'audio')
+
+  // First scan: the id lookup misses and the title search that follows lands
+  // on an unrelated book sharing the same title.
+  cache.setById('1789992478', { metadata: null, notFound: true, reason: 'not_found' })
+  cache.setBySearch('honourbound', 'books', {
+    metadata: {
+      asin: 'WRONGASIN1', title: 'Honourbound', authors: ['Wrong Author'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    },
+    matchScore: 0.75,
+  })
+
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root })
+  const { scanId: firstScanId } = await invoke('library:scan', library.id)
+  let first = null
+  for (let i = 0; i < 300 && !first?.proposedRelativePath; i++) {
+    await new Promise(r => setTimeout(r, 10))
+    first = (await invoke('items:page', firstScanId, { filter: 'all' })).items[0]
+  }
+  assert.equal(first.metadata.asin, 'WRONGASIN1', 'reproduces the wrong first match')
+
+  // The real id resolves now — nothing about the folder itself changed.
+  cache.setById('1789992478', {
+    metadata: {
+      asin: '1789992478', title: 'Honourbound', authors: ['Right Author'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    },
+  })
+
+  const { scanId: secondScanId } = await invoke('library:scan', library.id)
+  let second = null
+  for (let i = 0; i < 300 && !second?.proposedRelativePath; i++) {
+    await new Promise(r => setTimeout(r, 10))
+    second = (await invoke('items:page', secondScanId, { filter: 'all' })).items[0]
+  }
+  assert.equal(second.metadata.asin, '1789992478', 'the folder\'s own id wins over the stale match')
+  assert.equal(second.metadata.authors[0], 'Right Author')
+  db.close()
+})
+
 test('ipc: films loose in a flat library are reported rather than dropped', async () => {
   // Moving a file is Phase 7's. Until then a flat library has to look like
   // work to do rather than an empty one.

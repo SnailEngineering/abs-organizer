@@ -22,6 +22,23 @@ function fieldsFrom(metadata, editFields, fallbackTitle = '') {
 const initialFields = (item, editFields) =>
   fieldsFrom(item.metadata ?? {}, editFields, item.folderName)
 
+// A pasted provider URL ends in the id's own path segment
+// (.../Honourbound-Audiobook/B01HIRMCAI) and a pasted bare id is just that
+// segment on its own — either way, splitting on `/` and testing each piece
+// against the id field's own `pattern` finds it. Reusing that pattern (the
+// same one editFields already validates the ASIN box against) is what keeps
+// this generic rather than knowing Audible's id shape by name.
+function extractProviderId(raw, pattern) {
+  const text = String(raw ?? '').trim()
+  if (!text || !pattern) return null
+  const re = new RegExp(pattern, 'i')
+  const segments = text.split(/[?#]/)[0].split('/').map(s => s.trim()).filter(Boolean)
+  for (let i = segments.length - 1; i >= 0; i--) {
+    if (re.test(segments[i])) return segments[i]
+  }
+  return null
+}
+
 // A field is wrong when it does not match the shape the type declared, or when
 // it has been filled in without the field it depends on — a series number
 // means nothing without a series.
@@ -109,10 +126,32 @@ export default function EditDrawer({ item, type, libraryId, scanId, onClose, onA
     return () => node?.removeEventListener('keydown', onKey)
   }, [requestClose])
 
+  // A pasted link or id is unambiguous, so it skips fuzzy search entirely —
+  // exactly the fast path for when a human has already gone and confirmed the
+  // right one themselves. Detection needs no network call: the id field's own
+  // `pattern` (already sent for its own validation) says what one looks like.
+  const idPattern = editFields.find(f => f.id === type?.idField)?.pattern
+
   async function runSearch() {
     setSearching(true)
     setSearchError(null)
-    const q = searchQuery.trim() || fields.title
+
+    const raw = searchQuery.trim()
+    const pastedId = raw ? extractProviderId(raw, idPattern) : null
+    if (pastedId) {
+      const res = await window.electron.fetchMetadataById(libraryId, pastedId)
+      setSearching(false)
+      if (res?.metadata) {
+        setSearchError(null)
+        setSearchResults([{ ...res.metadata, matchScore: 1 }])
+      } else {
+        setSearchError(res?.error ?? `No ${type?.idLabel ?? 'match'} found for that.`)
+        setSearchResults([])
+      }
+      return
+    }
+
+    const q = raw || fields.title
     // What narrows the search beside the title is the type's — an author for a
     // book, a year for a film.
     const narrow = type?.searchWith ? (fields[type.searchWith] || null) : null
@@ -161,7 +200,11 @@ export default function EditDrawer({ item, type, libraryId, scanId, onClose, onA
             <input
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              placeholder={`Search… (default: "${fields.title}")`}
+              placeholder={
+                idPattern
+                  ? `Search, or paste a link / ${type.idLabel}… (default: "${fields.title}")`
+                  : `Search… (default: "${fields.title}")`
+              }
               onKeyDown={e => e.key === 'Enter' && runSearch()}
             />
             <button onClick={runSearch} disabled={searching}>
