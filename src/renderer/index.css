@@ -863,3 +863,20 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
 .danger-block h2 { color: var(--danger); }
 .danger-btn { border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); color: var(--danger); }
 .danger-btn:hover:not(:disabled) { background: var(--danger); color: var(--on-primary); border-color: var(--danger); }
+
+/* --- Dropping a folder onto the library --- */
+.library-view { position: relative; }
+.drop-overlay {
+  position: absolute; inset: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  border: 2px dashed var(--accent); border-radius: var(--radius);
+  pointer-events: none;
+}
+.drop-overlay-card {
+  display: flex; flex-direction: column; gap: 0.4rem; max-width: 26rem;
+  padding: 1rem 1.25rem; text-align: center;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 8px 24px var(--shadow); font-size: 0.85rem; color: var(--text-muted);
+}
+.drop-overlay-card strong { color: var(--text); font-size: 1rem; }

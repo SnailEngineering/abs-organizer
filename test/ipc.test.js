@@ -1184,3 +1184,150 @@ test('ipc: the review tabs are the type\'s, and asking needs a library', async (
   assert.ok(tabs.every(f => f.where === undefined), 'the SQL never leaves the main process')
   db.close()
 })
+
+// --- scanning one folder of a library --------------------------------------
+
+function book(asin, title, author) {
+  return { asin, title, authors: [author], seriesName: null, seriesPosition: null, coverUrl: null }
+}
+
+async function settled(invoke, scanId) {
+  let items = []
+  for (let i = 0; i < 400; i++) {
+    items = (await invoke('items:page', scanId, { filter: 'all' })).items
+    if (items.length > 0 && items.every(b => !b.pending)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  return items
+}
+
+async function audiobookLibrary(invoke, db, books) {
+  const cache = require('../src/main/db/repo/cache').forProvider(db, 'audnexus')
+  const root = tempDir('partial')
+  const add = (rel, meta) => {
+    fs.mkdirSync(path.join(root, rel), { recursive: true })
+    fs.writeFileSync(path.join(root, rel, '01.m4b'), 'audio')
+    cache.setById(meta.asin, { metadata: meta })
+  }
+  for (const [rel, meta] of books) add(rel, meta)
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root, name: 'Books' })
+  const { scanId } = await invoke('library:scan', library.id)
+  const items = await settled(invoke, scanId)
+  return { library, root, scanId, items, add }
+}
+
+test('ipc: dropping a folder scans its top-level folder and keeps the rest of the library', async () => {
+  const { db, invoke } = harness()
+  const { library, root, scanId, items, add } = await audiobookLibrary(invoke, db, [
+    [path.join('Brandon Sanderson', 'Warbreaker [B003EZYDBO]'), book('B003EZYDBO', 'Warbreaker', 'Brandon Sanderson')],
+    [path.join('Rachel Aaron', 'Nice Dragons [B00OINDP7O]'), book('B00OINDP7O', 'Nice Dragons Finish Last', 'Rachel Aaron')],
+  ])
+  assert.equal(items.length, 2)
+  const aaron = items.find(b => b.relativePath.startsWith('Rachel Aaron'))
+  await invoke('items:approve', scanId, aaron.path, true)
+
+  // A new book lands under Sanderson, and a folder *inside* it is what gets
+  // dropped: the scan widens to the author, never narrower.
+  add(path.join('Brandon Sanderson', 'Elantris [B002UZJGYY]'), book('B002UZJGYY', 'Elantris', 'Brandon Sanderson'))
+  fs.mkdirSync(path.join(root, 'Brandon Sanderson', 'Elantris [B002UZJGYY]', 'extras'))
+
+  const partial = await invoke('library:scan-folder', library.id,
+    path.join(root, 'Brandon Sanderson', 'Elantris [B002UZJGYY]', 'extras'))
+  assert.deepEqual(partial.partial, { folder: 'Brandon Sanderson', found: 2, added: 1 })
+  assert.equal(partial.total, 3, 'the rest of the library is still in the scan')
+  assert.notEqual(partial.scanId, scanId)
+
+  const after = await settled(invoke, partial.scanId)
+  assert.deepEqual(after.map(b => b.metadata?.title).sort(), ['Elantris', 'Nice Dragons Finish Last', 'Warbreaker'])
+  const kept = after.find(b => b.relativePath.startsWith('Rachel Aaron'))
+  assert.equal(kept.approved, true, 'a selection outside the folder survives')
+  assert.deepEqual(kept.issues, aaron.issues)
+  assert.equal(kept.proposedRelativePath, aaron.proposedRelativePath)
+  db.close()
+})
+
+test('ipc: a partial scan finds a duplicate of something outside the folder it walked', async () => {
+  // Being a duplicate is a fact about two folders. The one outside the drop
+  // is flagged too, which only happens if it is classified alongside.
+  const { db, invoke } = harness()
+  const warbreaker = book('B003EZYDBO', 'Warbreaker', 'Brandon Sanderson')
+  const { library, root, add } = await audiobookLibrary(invoke, db, [
+    [path.join('Books', 'Warbreaker [B003EZYDBO]'), warbreaker],
+  ])
+  add(path.join('Brandon Sanderson', 'Warbreaker [B003EZYDBO]'), warbreaker)
+
+  const { scanId } = await invoke('library:scan-folder', library.id, path.join(root, 'Brandon Sanderson'))
+  const after = await settled(invoke, scanId)
+  assert.equal(after.length, 2)
+  for (const item of after) {
+    assert.equal(item.classification, 'duplicate', item.relativePath)
+    assert.ok(item.issues.some(i => i.code === 'duplicate'), item.relativePath)
+  }
+  db.close()
+})
+
+test('ipc: a partial scan notices what was removed from the folder', async () => {
+  const { db, invoke } = harness()
+  const { library, root } = await audiobookLibrary(invoke, db, [
+    [path.join('Brandon Sanderson', 'Warbreaker [B003EZYDBO]'), book('B003EZYDBO', 'Warbreaker', 'Brandon Sanderson')],
+    [path.join('Rachel Aaron', 'Nice Dragons [B00OINDP7O]'), book('B00OINDP7O', 'Nice Dragons Finish Last', 'Rachel Aaron')],
+  ])
+  fs.rmSync(path.join(root, 'Brandon Sanderson', 'Warbreaker [B003EZYDBO]'), { recursive: true })
+
+  const result = await invoke('library:scan-folder', library.id, path.join(root, 'Brandon Sanderson'))
+  assert.equal(result.total, 1)
+  assert.deepEqual(result.partial, { folder: 'Brandon Sanderson', found: 0, added: 0 })
+  db.close()
+})
+
+test('ipc: a dropped folder the library cannot scan is refused, and says why', async () => {
+  const { db, invoke } = harness()
+  const root = tempDir('refuse')
+  fs.mkdirSync(path.join(root, 'Author', 'Book'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'loose.m4b'), 'audio')
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root })
+
+  await assert.rejects(() => invoke('library:scan-folder', library.id, path.join(root, 'Author')),
+    /whole library once/, 'there is no rest of the library to keep yet')
+
+  await invoke('library:scan', library.id)
+  await assert.rejects(() => invoke('library:scan-folder', library.id, tempDir('elsewhere')), /not inside this library/)
+  await assert.rejects(() => invoke('library:scan-folder', library.id, root), /whole library/)
+  await assert.rejects(() => invoke('library:scan-folder', library.id, path.join(root, 'loose.m4b')), /is a file/)
+  await assert.rejects(() => invoke('library:scan-folder', library.id, path.join(root, '..', path.basename(root), '..')),
+    /not inside this library/, 'a path that climbs out is resolved before it is trusted')
+  db.close()
+})
+
+test('ipc: a partial music scan reads the dropped artist\'s tags and nobody else\'s', async () => {
+  const { db, invoke } = harness()
+  const floyd = path.join('Pink Floyd', '1977 - Animals', '01 - Pigs on the Wing.mp3')
+  const { library, root, byName } = await musicLibrary(invoke, db, {
+    tree: {
+      [path.join('The Beatles', '1969 - Abbey Road', '01 - Come Together.mp3')]: BEATLES(1, 'Come Together'),
+      [floyd]: {
+        TIT2: 'Pigs on the Wing', TPE1: 'Pink Floyd', TPE2: 'Pink Floyd',
+        TALB: 'Animals', TRCK: '1/5', TPOS: '1/1', TDRC: '1977',
+      },
+    },
+    misses: [['Animals', 'Pink Floyd']],
+  })
+  const before = byName('01 - Pigs on the Wing.mp3')
+  assert.equal(before.metadata.source, 'tags')
+
+  // Were the partial scan to read this file again it would find nothing in
+  // it, and the track would come back untagged.
+  fs.writeFileSync(path.join(root, floyd), 'not really audio')
+  const added = path.join(root, 'The Beatles', '1969 - Abbey Road', '02 - Something.mp3')
+  fs.writeFileSync(added, id3(BEATLES(2, 'Something')))
+
+  const result = await invoke('library:scan-folder', library.id, added)
+  assert.deepEqual(result.partial, { folder: 'The Beatles', found: 2, added: 1 })
+  const after = await settled(invoke, result.scanId)
+  assert.equal(after.length, 3)
+  const kept = after.find(t => t.folderName === '01 - Pigs on the Wing.mp3')
+  assert.equal(kept.classification, before.classification)
+  assert.equal(kept.metadata.source, 'tags', 'outside the drop, nothing was re-read')
+  assert.equal(after.find(t => t.folderName === '02 - Something.mp3').metadata.title, 'Something')
+  db.close()
+})

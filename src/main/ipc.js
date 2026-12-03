@@ -371,11 +371,51 @@ function registerHandlers(win, db) {
 
   // --- scanning -----------------------------------------------------------
 
+  // Which part of the library a dropped folder stands for. Always the
+  // top-level folder it lives in — the artist, the author, the show, the film
+  // — however deep the drop was. That is the unit everything a type works out
+  // across items stays inside: a record's discs are one album, a book's
+  // CD folders are one book, a show's seasons are one show. Walking anything
+  // narrower would classify half of one of those as if it were the whole.
+  function scopeFor(library, dropped) {
+    const root = library.rootPath
+    if (typeof dropped !== 'string' || !dropped.trim()) throw new Error('Nothing was dropped.')
+    const resolved = path.resolve(dropped)
+
+    // A mount reached through a symlink, or a drive whose name differs only
+    // in case, names the same folder two ways; the real paths agree.
+    let rel = session.relativeWithin(root, resolved)
+    if (rel == null) {
+      try { rel = session.relativeWithin(fs.realpathSync(root), fs.realpathSync(resolved)) } catch {}
+    }
+    if (rel == null) {
+      if (path.resolve(root) === resolved) {
+        throw new Error('That is the whole library. Use Re-scan to walk all of it.')
+      }
+      throw new Error(`${path.basename(resolved)} is not inside this library (${root}).`)
+    }
+
+    const top = rel.split(path.sep)[0]
+    if (top.startsWith('.')) throw new Error(`${top} is hidden, and a scan never looks inside hidden folders.`)
+    let stat = null
+    try { stat = fs.statSync(path.join(root, top)) } catch {}
+    if (!stat) throw new Error(`${top} is not there any more.`)
+    if (!stat.isDirectory()) throw new Error(`${top} is a file, not a folder. Drop the folder it belongs in, or use Re-scan.`)
+    return top
+  }
+
   // Walk, classify, store, and leave the metadata lookups running behind it.
   // Extracted from the handler so that a failure anywhere in it clears the run
   // registered below — otherwise a library that failed to scan would read
   // "scanning" on the home screen for the rest of the session.
-  async function startScan(libraryId) {
+  //
+  // `folder` makes it a partial scan: only the top-level folder that path is
+  // in is walked, and everything else is taken from the latest scan as it
+  // stands. The result is still a whole scan of the library — every filter,
+  // count, duplicate group and preflight check reads one scan, and a scan
+  // that held only the dropped folder would tell all of them the rest of the
+  // library had gone.
+  async function startScan(libraryId, { folder = null } = {}) {
     const library = session.libraryOr(db, libraryId)
     if (!library) throw new Error('no library to scan')
     // A type whose phase has not landed has no scanner to run. The home screen
@@ -383,17 +423,29 @@ function registerHandlers(win, db) {
     // guard behind that, so a stale renderer cannot start what isn't there.
     const type = typeFor(library)
 
+    // Everything a partial scan can refuse is refused before anything running
+    // is stopped: a mistaken drop must not cost the lookups already under way.
+    const scope = folder == null ? null : scopeFor(library, folder)
+    const previous = scansRepo.latest(db, library.id)
+    if (scope && !previous) {
+      throw new Error('Scan the whole library once before scanning one folder of it.')
+    }
+
     // Only this library's lookups are stopped — another library's scan is none
-    // of this one's business.
+    // of this one's business. What they had resolved but not yet written is
+    // written now, so neither the carry-over below nor a partial scan's copy
+    // of the rest of the library reads a scan with its last batch missing.
     const running = enrichments.get(library.id)
-    if (running) running.cancelled = true
+    if (running) {
+      running.cancelled = true
+      flush(running)
+    }
 
     const libraryPath = library.rootPath
     // Whatever this library was configured with — the provider reads what it
     // declared it needs and ignores the rest.
     const options = library.options ?? {}
     const carriedOver = carryOverFrom(library.id)
-    const previous = scansRepo.latest(db, library.id)
 
     type.resetCancel()
 
@@ -411,8 +463,9 @@ function registerHandlers(win, db) {
 
     const noun = n => (n === 1 ? type.unit.replace(/s$/i, '') : type.unit).toLowerCase()
 
-    progress('scanning', 'Walking library…', 0.05)
+    progress('scanning', scope ? `Walking ${scope}…` : 'Walking library…', 0.05)
     const { items: folders, skipped } = await scanner.scan(libraryPath, {
+      startAt: scope,
       detectItem: type.detectItem,
       // Not every type has something loose to report; the ones that do say so,
       // and some of them answer differently depending on a library's settings.
@@ -428,14 +481,45 @@ function registerHandlers(win, db) {
     // a track's tags are inside the file, and reading eighteen thousand of
     // them is real work with real progress. So the hook is awaited, and given
     // somewhere to report — a type that answers synchronously is unaffected.
+    const inScope = rel => scope != null && (rel === scope || rel.startsWith(scope + path.sep))
+    const outside = scope ? itemsRepo.listForScan(db, previous.id).filter(r => !inScope(r.relPath)) : []
+    const rebuilt = outside.map(row => session.toItem(libraryPath, row, type))
+
+    // Some classifications are about the whole library — two folders carrying
+    // one ASIN are each a duplicate only because of the other — so a partial
+    // scan classifies what it walked together with everything it did not,
+    // and an item outside the folder whose verdict that changes is proposed
+    // again. A type whose classification never looks past one top-level
+    // folder says so, and is spared it: for music classifying means reading
+    // every file's tags, which is the very cost a partial scan exists to skip.
+    const together = scope && !type.classifiesLocally
+    const toClassify = together ? [...folders, ...rebuilt] : folders
     progress('classifying', `Reading ${folders.length} ${noun(folders.length)}…`, 0.5)
-    const classified = await type.classifyAll(folders, {
+    const everything = await type.classifyAll(toClassify, {
       isCancelled: cancelled,
       onProgress: ({ done, total }) => {
         progress('classifying', `Reading ${done.toLocaleString()} of ${total.toLocaleString()} ${noun(total)}…`,
           0.5 + 0.2 * (total ? done / total : 0))
       },
     })
+    const reclassified = together ? everything.slice(folders.length) : rebuilt
+
+    // What is outside the folder is copied across exactly as the last scan
+    // left it — proposal, issues, approval, hand edits and all — unless it
+    // still needs work: its verdict changed just now, or the scan it came
+    // from was stopped before reaching it.
+    const copied = []
+    const redo = []
+    outside.forEach((row, i) => {
+      if (row.pending || reclassified[i].classification !== row.classification) redo.push(reclassified[i])
+      else copied.push(row)
+    })
+    const classified = [...everything.slice(0, folders.length), ...redo]
+    // How many of the walked items the last scan had never seen — what the
+    // person who dropped the folder actually wants to hear about.
+    const added = scope
+      ? folders.filter(f => !itemsRepo.getByRelPath(db, previous.id, f.relativePath)).length
+      : null
 
     // Every item starts as a placeholder so the library is browsable at once.
     const items = classified.map(item => ({
@@ -450,6 +534,9 @@ function registerHandlers(win, db) {
       issues: type.computeIssues(item, null),
       lookupError: null,
       pending: true,
+      // An item rebuilt from its row for a partial scan is being proposed
+      // again, exactly as a full scan would propose it.
+      edited: false,
     }))
 
     const startedAt = new Date().toISOString()
@@ -475,7 +562,13 @@ function registerHandlers(win, db) {
           extra: type.extraFor?.(item) ?? {},
         })),
       })
+      // A partial scan's rows from outside the folder, unchanged. Their row
+      // shape is the one insertMany takes, issues and approval included.
+      if (copied.length) itemsRepo.insertMany(db, { libraryId: library.id, scanId: id, items: copied })
       scansRepo.addSkipped(db, id, skipped)
+      if (scope) {
+        scansRepo.addSkipped(db, id, scansRepo.listSkipped(db, previous.id).filter(s => !inScope(s.relativePath)))
+      }
       // A selection made over a long review survives the rescan that follows
       // it. Preflight re-checks every proposal at execute time, so a carried
       // approval can never move something the user did not confirm.
@@ -483,7 +576,9 @@ function registerHandlers(win, db) {
       return id
     })
 
-    progress('done', `${items.length} ${noun(items.length)} found`, 1)
+    progress('done', scope
+      ? `${folders.length} ${noun(folders.length)} in ${scope}`
+      : `${items.length} ${noun(items.length)} found`, 1)
 
     const run = {
       libraryId: library.id, scanId, type, cache: cacheFor(type), libraryPath, options,
@@ -499,12 +594,13 @@ function registerHandlers(win, db) {
     // lookups arrive behind it.
     runEnrichment(run, classified, carriedOver)
 
-    return session.describeScan(db, library.id)
+    const described = session.describeScan(db, library.id)
+    return scope ? { ...described, partial: { folder: scope, found: folders.length, added } } : described
   }
 
-  ipcMain.handle('library:scan', async (_, libraryId) => {
+  async function scanOrClearUp(libraryId, options) {
     try {
-      return await startScan(libraryId)
+      return await startScan(libraryId, options)
     } catch (err) {
       // Only ever the placeholder: a run that got as far as a scan id has
       // enrichment behind it, and that clears up after itself.
@@ -512,7 +608,11 @@ function registerHandlers(win, db) {
       if (library && enrichments.get(library.id)?.scanId == null) enrichments.delete(library.id)
       throw err
     }
-  })
+  }
+
+  ipcMain.handle('library:scan', (_, libraryId) => scanOrClearUp(libraryId))
+  // One folder, dropped onto the app: see startScan.
+  ipcMain.handle('library:scan-folder', (_, libraryId, folder) => scanOrClearUp(libraryId, { folder }))
 
   ipcMain.handle('library:cancel', (_, libraryId) => {
     const library = session.libraryOr(db, libraryId)

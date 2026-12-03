@@ -159,3 +159,15 @@ test('scan: unambiguous disc naming still collapses', async () => {
   assert.deepEqual(books, ['A Book'])
   assert.equal(raw[0].multiDisc, true)
 })
+
+test('scan: startAt walks one folder and describes it relative to the root', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-startat-'))
+  for (const rel of ['A/Book One', 'A/Series/1 - Two', 'B/Book Three']) {
+    fs.mkdirSync(path.join(root, rel), { recursive: true })
+    fs.writeFileSync(path.join(root, rel, '01.m4b'), 'audio')
+  }
+  const whole = await scan(root, { detectItem })
+  const part = await scan(root, { detectItem, startAt: 'A' })
+  assert.deepEqual(part.items, whole.items.filter(i => i.relativePath.startsWith('A' + path.sep)),
+    'the same items, at the same depth, as walking from the top finds')
+})

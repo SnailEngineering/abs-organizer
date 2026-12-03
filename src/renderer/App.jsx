@@ -39,6 +39,8 @@ export default function App() {
   const [error, setError] = useState(null)
   const [confirming, setConfirming] = useState(null)
   const [remainingIssues, setRemainingIssues] = useState(0)
+  // What the last partial scan found, for the notice above the list.
+  const [partial, setPartial] = useState(null)
 
   const active = cards.find(card => card.id === activeId) ?? null
   const activeType = active?.type ?? null
@@ -69,6 +71,7 @@ export default function App() {
   }, [refreshCards])
 
   function openScan(current) {
+    setPartial(current?.partial ?? null)
     setScan(current)
     setScanInfo(current?.scan ?? null)
     setView('library')
@@ -102,6 +105,26 @@ export default function App() {
     } catch (err) {
       setError(err.message)
       await goHome()
+    } finally {
+      setScanningId(null)
+    }
+  }
+
+  // One folder dropped onto the library screen. A refusal — not inside this
+  // library, a file, no scan yet to keep the rest of — leaves the library
+  // exactly as it was, so the error is shown there rather than on the home
+  // screen a failed full scan falls back to.
+  async function runFolderScan(card, folder) {
+    setScanningId(card.id)
+    setError(null)
+    setScanProgress(null)
+    setEnrichProgress(null)
+    setView('scanning')
+    try {
+      openScan(await window.electron.scanFolder(card.id, folder))
+    } catch (err) {
+      setError(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setView('library')
     } finally {
       setScanningId(null)
     }
@@ -237,6 +260,9 @@ export default function App() {
             if (mode === 'discard') return runDiscardRescan(active)
             return runScan(active)
           }}
+          onScanFolder={folder => active && runFolderScan(active, folder)}
+          partial={partial}
+          onDismissPartial={() => setPartial(null)}
           onBack={goHome}
           onStopEnriching={() => window.electron.cancelScan(activeId)}
           error={error}

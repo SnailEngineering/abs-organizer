@@ -222,7 +222,14 @@ No API key required. Rate-limit politely (1 req/s is fine).
    (`never scanned` · `scanning` · `needs attention` · `clean` · `not configured` · `coming soon`)
    and four metrics. Adding one is: pick a media type, pick its root, name it, fill in whatever the
    type declares it needs
-1. **Scan** — walk the library root, build a tree of item-level folders
+1. **Scan** — walk the library root, build a tree of item-level folders. A folder dropped onto the
+   review screen is a **partial scan** (`library:scan-folder`): only the top-level folder it is in
+   is walked — the artist, author, show or film, since that is the unit a type's cross-item
+   reasoning stays inside — and every other item is copied from the latest scan unchanged, so the
+   result is still a whole scan. Classification still runs over the whole library, because a
+   duplicate is a fact about two folders; a type whose classification never looks past one
+   top-level folder declares `classifiesLocally` (music, so the rest of the library's tags are not
+   read again)
 2. **Classify** — tag each item from its folder name and depth alone. Audiobook classifications are
    `clean`, `needs_number`, `flat_books`, `ep_export`, `duplicate`, `anomaly`. Issues are a separate,
    richer layer computed once metadata is in hand (`root_level_series_book`, `wrong_author`,

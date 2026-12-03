@@ -148,6 +148,11 @@ const music = {
   }),
 
   classifyAll: classifier.classifyAll,
+  // Nothing a track's classification reads lies outside its own top-level
+  // folder: a record is grouped by the folder holding it, and no record spans
+  // two artists' folders. So a partial scan classifies only what it walked
+  // rather than re-reading the tags of every track in the library.
+  classifiesLocally: true,
   computeIssues,
 
   identify: (item, cache, options) => musicbrainz.fetchMetadata(item, cache, options),

@@ -38,14 +38,20 @@ function makeItem(rootPath, dirPath, fields = {}) {
   }
 }
 
-async function scan(libraryPath, { detectItem, filesIn, options = {}, onProgress } = {}) {
+// `startAt` walks one folder of the library rather than all of it — a partial
+// scan. It is relative to the root, and everything found is still described
+// relative to the root at its true depth, so a folder walked on its own is
+// indistinguishable from the same folder reached by walking from the top.
+async function scan(libraryPath, { detectItem, filesIn, options = {}, onProgress, startAt = null } = {}) {
   if (typeof detectItem !== 'function') {
     throw new Error('scan needs the media type\'s detectItem')
   }
 
   const items = []
   const skipped = []
-  const stack = [{ dirPath: libraryPath, depth: 0 }]
+  const stack = startAt
+    ? [{ dirPath: path.join(libraryPath, startAt), depth: startAt.split(path.sep).length }]
+    : [{ dirPath: libraryPath, depth: 0 }]
   let visited = 0
 
   const skip = (dirPath, reason) =>

@@ -21,6 +21,7 @@ const REFRESH_DEBOUNCE_MS = 400
 export default function LibraryView({
   libraryId, scanId, total, skipped, scanInfo, scanning, error,
   enrichProgress, onRescan, onBack, onExecute, onStopEnriching,
+  onScanFolder, partial, onDismissPartial,
 }) {
   const [filters, setFilters] = useState([])
   // The media type's roles and diff wording, so the cards can say what a move
@@ -37,6 +38,11 @@ export default function LibraryView({
   const [editingPath, setEditingPath] = useState(null)
   const [exported, setExported] = useState(null)
   const [rescanning, setRescanning] = useState(false)
+  // A folder being dragged over the window. Counted rather than flagged:
+  // dragenter and dragleave fire for every child the pointer crosses, and a
+  // flag would flicker the overlay off at each one.
+  const [dragDepth, setDragDepth] = useState(0)
+  const [dropError, setDropError] = useState(null)
   const searchRef = useRef(null)
   const refreshTimer = useRef(null)
   const loadingMore = useRef(false)
@@ -258,8 +264,60 @@ export default function LibraryView({
   const issueCount = counts.issues ?? 0
   const visible = filters.filter(f => (counts[f.id] ?? 0) > 0 || f.id === activeFilter || f.id === 'all')
 
+  const unit = (type?.unit ?? 'items').toLowerCase()
+  const one = unit.replace(/s$/, '')
+  const carriesFiles = e => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+
+  // A folder dropped from Finder or Explorer re-scans the part of the library
+  // it is in, and keeps everything else from the scan already here.
+  const dropHandlers = {
+    onDragEnter: e => {
+      if (!carriesFiles(e) || scanning) return
+      e.preventDefault()
+      setDragDepth(d => d + 1)
+    },
+    onDragOver: e => {
+      if (!carriesFiles(e) || scanning) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'copy'
+    },
+    onDragLeave: e => {
+      if (!carriesFiles(e)) return
+      setDragDepth(d => Math.max(0, d - 1))
+    },
+    onDrop: e => {
+      if (!carriesFiles(e)) return
+      e.preventDefault()
+      setDragDepth(0)
+      if (scanning) return
+      const files = Array.from(e.dataTransfer.files)
+      if (files.length !== 1) {
+        setDropError('Drop one folder at a time.')
+        return
+      }
+      const dropped = window.electron.pathForFile(files[0])
+      if (!dropped) {
+        setDropError('That is not a folder on this computer.')
+        return
+      }
+      setDropError(null)
+      onScanFolder?.(dropped)
+    },
+  }
+
   return (
-    <div className="library-view">
+    <div className={`library-view${dragDepth > 0 ? ' drop-armed' : ''}`} {...dropHandlers}>
+      {dragDepth > 0 && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">
+            <strong>Drop to scan just this folder</strong>
+            <span>
+              Its top-level folder is walked again and anything new in it is looked up. The rest of
+              the library is kept as it is.
+            </span>
+          </div>
+        </div>
+      )}
       <div className="library-header">
         <div className="library-title-row">
           <button className="back-btn" onClick={onBack} title="Back to library config" aria-label="Back">←</button>
@@ -322,6 +380,21 @@ export default function LibraryView({
         </div>
       )}
 
+      {partial && (
+        <div className="notice notice-info">
+          Scanned <strong>{partial.folder}</strong> — {partial.found.toLocaleString()} {partial.found === 1 ? one : unit}
+          {partial.added > 0 ? <>, <strong>{partial.added}</strong> new</> : ', nothing new'}.
+          <button className="link-btn" onClick={onDismissPartial}>Dismiss</button>
+        </div>
+      )}
+
+      {dropError && (
+        <div className="notice notice-warning">
+          {dropError}
+          <button className="link-btn" onClick={() => setDropError(null)}>Dismiss</button>
+        </div>
+      )}
+
       {exported && (
         <div className="notice notice-info">
           {exported}
@@ -373,7 +446,7 @@ export default function LibraryView({
 
       <div className="shortcut-hint">
         <kbd>j</kbd><kbd>k</kbd> move · <kbd>a</kbd> approve · <kbd>e</kbd> edit ·
-        {' '}<kbd>/</kbd> search · <kbd>g</kbd>/<kbd>G</kbd> top/bottom
+        {' '}<kbd>/</kbd> search · <kbd>g</kbd>/<kbd>G</kbd> top/bottom · drop a folder to scan just that part
       </div>
 
       {rescanning && (

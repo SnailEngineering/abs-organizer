@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // Everything the renderer can reach. Nothing here does any work of its own —
 // each call is one IPC channel, and the main process owns the database.
@@ -40,6 +40,12 @@ contextBridge.exposeInMainWorld('electron', {
   openFolderDialog: () => ipcRenderer.invoke('dialog:open-folder'),
 
   scanLibrary: libraryId => ipcRenderer.invoke('library:scan', libraryId),
+  // A partial scan: the top-level folder the given path is in, and nothing else.
+  scanFolder: (libraryId, folder) => ipcRenderer.invoke('library:scan-folder', libraryId, folder),
+  // Where a file dragged in from Finder or Explorer lives. The renderer is
+  // never told a dropped file's path on its own any more; this is the one
+  // sanctioned way to ask.
+  pathForFile: file => webUtils.getPathForFile(file),
   cancelScan: libraryId => ipcRenderer.invoke('library:cancel', libraryId),
 
   getScan: libraryId => ipcRenderer.invoke('scan:current', libraryId),
