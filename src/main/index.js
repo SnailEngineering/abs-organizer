@@ -6,9 +6,12 @@ const { backgroundFor } = require('../shared/theme.mjs')
 const { migrateLegacyUserData } = require('./user-data-migration')
 const { open } = require('./db')
 const { importLegacyJson } = require('./db/import-json')
+const { allowedNavigation } = require('./navigation')
 
 const isDev = !app.isPackaged
 const DEV_ORIGIN = 'http://localhost:5173'
+const INDEX_PATH = path.join(__dirname, '../../dist/index.html')
+const mayNavigate = allowedNavigation({ isDev, devOrigin: DEV_ORIGIN, indexPath: INDEX_PATH })
 
 // Cover art per media type: Audible's CDN for audiobooks, TMDB's own image
 // host for movies and TV, and the Internet Archive's Cover Art Archive for
@@ -93,16 +96,16 @@ function createWindow(background) {
     if (/^https:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  // Not "any file://": a file dropped on the window is a file:// URL too.
   win.webContents.on('will-navigate', (event, url) => {
-    const allowed = isDev ? url.startsWith(DEV_ORIGIN) : url.startsWith('file://')
-    if (!allowed) event.preventDefault()
+    if (!mayNavigate(url)) event.preventDefault()
   })
 
   if (isDev) {
     win.loadURL(DEV_ORIGIN)
     win.webContents.openDevTools({ mode: 'detach' })
   } else {
-    win.loadFile(path.join(__dirname, '../../dist/index.html'))
+    win.loadFile(INDEX_PATH)
   }
 
   return win

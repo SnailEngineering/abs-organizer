@@ -144,14 +144,16 @@ packaging are folded into Phase 10 instead of being listed twice.
       scan is none of this one's business" comment at `ipc.js:434`. Fix: pass the run's own
       `isCancelled` into `identify` instead of a module flag, and keep the module flag only for
       aborting the request in flight.
-- [ ] **[Security/UX] Dropping a file or folder anywhere except the review list navigates the
+- [x] **[Security/UX] Dropping a file or folder anywhere except the review list navigates the
       packaged app's window to it.** `will-navigate` allows any `file://` URL in production
       (`index.js:96-99`), and only `LibraryView` handles drops (`LibraryView.jsx:273-306`; even
       there, not while `scanning`). Dropping a folder on the home or settings screen replaces the
       app with a directory listing and no way back; dropping an `.html` file loads it **with the
       preload attached**, so it gets the whole `window.electron` bridge — execute, undo, update a
       library's root. Fix: allow navigation only to the exact `dist/index.html` URL, and add a
-      document-level `dragover`/`drop` `preventDefault` in the renderer.
+      document-level `dragover`/`drop` `preventDefault` in the renderer. *(The renderer half was
+      already in `src/renderer/index.jsx` from the partial-scan commit; the main-process half is now
+      `src/main/navigation.js`, which also stops a prefix match letting `localhost:51730` in dev.)*
 - [ ] **[Reliability] Undo refuses to reverse a case-only rename.** *Verified* on APFS:
       `brandon sanderson` → `Brandon Sanderson` moves, and its undo plan says "original location
       is occupied". `checkOne` uses a bare `fs.existsSync(undoTo)` (`src/main/history.js:43`) where
