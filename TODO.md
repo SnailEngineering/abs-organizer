@@ -1,12 +1,13 @@
-# Snail Wrangler — implementation plan
+# Snail Wrangler — plan of record
 
 Expanding `abs-organizer` from a single-purpose AudioBookshelf tool into **Snail Wrangler**, a
 multi-library media organizer covering Audiobooks, Movies, TV shows and Music.
 
-Everything below is a checklist. Phases are ordered so each one ships something that works and
-leaves the test suite green — 147 when this was written, 574 by the end of Phase 9. Read the
-**Decisions** and **Why a database** sections first — they are the load-bearing choices the rest of
-the plan assumes.
+Phases 0–9 and the drag-a-folder partial scan have shipped, and their write-ups have been taken out
+of this file; `git log` is the record of how each one landed. What is left is the pre-release review
+below and Phase 10. The suite stands at 584 tests, all passing, and every item here should leave it
+green. Read **Decisions** and **Things that are easy to break** first: they are the load-bearing
+choices and the facts a change is most likely to undo without noticing.
 
 ---
 
@@ -30,323 +31,294 @@ the plan assumes.
 - No native module, no `electron-rebuild`, no prebuilt download step. `git clone && npm install
   && npm start` stays true, which was a hard requirement.
 - `node:sqlite` is still flagged **experimental** upstream: it emits a stability warning and the
-  API could shift. Mitigation is Phase 1's single `db/index.js` wrapper — if it ever breaks,
-  swapping in `better-sqlite3` touches one file (at the cost of a native build step).
+  API could shift. Mitigation is the single `db/index.js` wrapper — if it ever breaks, swapping in
+  `better-sqlite3` touches one file (at the cost of a native build step).
+- `session.webRequest.onHeadersReceived` **does** fire for `file://` loads in Electron 44, and the
+  CSP it sets is enforced there — probed in Dec 2026 with a page whose inline script the header
+  blocked. So the header policy in `src/main/index.js` is what governs the packaged app, and the
+  looser `<meta>` policy in `src/renderer/index.html` only ever narrows it further.
+- Measured baselines, for noticing a regression: 1,097 real audiobooks — counts 10 ms, page 5 ms,
+  duplicates 14 ms, one home card 10.6 ms. A generated 18,000-track music library — scan 2.1 s,
+  enrichment 0.5 s, counts 32 ms, page 1–3 ms, duplicates 75 ms, search 44 ms, 25.0 MB per scan.
 
 ---
 
 ## Why a database
 
-The current storage is three JSON files plus `moves.log`. Each one breaks in a specific way once
-there is more than one library:
-
-- **`session.json` is rewritten whole on every flush.** For 1,097 audiobooks that is already a
-  multi-megabyte rewrite, which is why the flush is time-based rather than per-item. An 18,472-track
-  music library makes that untenable.
-- **It is single-valued.** One library path, one scan. Switching from Audiobooks to Music would
-  destroy the audiobook scan.
-- **Every count is computed in the renderer** by iterating the whole array — filter counts, issue
-  counts, duplicate grouping. That is a full in-memory copy of the library in the renderer process.
-- **The cache key space is shared.** `${title}|${author}` and a bare numeric id will collide across
-  providers the moment a second one exists.
-- **The home screen needs cross-library aggregates** — item count, issue count, last scan, per card,
-  without loading four full sessions.
-
-One SQLite file, `snail-wrangler.db`, in `app.getPath('userData')`. WAL mode. Opened once in the
-main process; the renderer never sees it and keeps talking over IPC.
-
-**`moves.log` stays exactly where it is** — a plain append-only file next to each library. It is the
-portable undo record: if the database is lost or the app is uninstalled, the log still says what
-happened to those folders. The DB mirrors it for the History screen; the log stays authoritative.
+The app used to keep three JSON files plus `moves.log`, and each broke once there was more than one
+library: `session.json` was rewritten whole on every flush, held one library and one scan, made the
+renderer hold the entire library to count anything, and shared one cache key space across providers.
+`snail-wrangler.db` (WAL, opened once in the main process) replaced them. **`moves.log` stays where it
+is** — next to each library, append-only, and authoritative. The `move` / `move_batch` tables only
+mirror it for the History screen.
 
 ---
 
-## Shipped
+## Things that are easy to break
 
-Completed phases are removed from this file as they land — `git log` is the record. What each one
-left behind that the rest of the plan depends on is noted here or in the appendices.
+Facts that were learned the hard way during Phases 0–9 and that CLAUDE.md does not already spell
+out. Each was a bug or a deliberate deviation once; a refactor that "simplifies" one of these will
+quietly bring the bug back.
 
-- **Phase 0 — Rename and re-platform.** Electron 33 → 44 (Node 24.18.1, `node:sqlite` with FTS5 and
-  json1). Everything is Snail Wrangler except the GitHub repo, which is a Phase 10 job. An
-  `abs-organizer` install's userData is copied across on first launch by
-  `src/main/user-data-migration.js`, guarded by a marker *file* — that copy has to happen before the
-  database is opened, so its marker cannot live inside it.
-- **Phase 1 — SQLite foundation.** All state in `snail-wrangler.db`. `src/main/db/` holds the
-  wrapper, the migrations and one repo per table group; `src/main/db/import-json.js` folds an
-  existing install's three JSON files in once, guarded by an `app_setting` marker written in the
-  same transaction as the rows. `src/main/session.js` composes the legacy session object the
-  renderer still expects — Phase 2 replaced that with paged queries; the module remains as the
-  library/scan lookup and the row-to-book translation. Verified against the real install: 1,097
-  items, every field identical to the original `session.json`.
-- **Phase 2 — Multi-library data model.** Every handler takes a library id; scans, roots and regions
-  are per library. The review screen reads a page at a time: `items:page`, `items:counts`,
-  `items:action-counts`, `items:duplicates`, and bulk approve as `items:approve-matching`. The
-  filters are SQL fragments in `src/main/filters.js` — **one fragment per filter, used for both the
-  tab count and the list**, so the two cannot disagree; `test/filters.test.js` holds the old JS
-  predicates and asserts the SQL still matches them. A selection survives a rescan (matched on
-  `rel_path`, still re-checked by preflight), and each library keeps its newest three scans.
-  Measured on the real 1,097-book library: counts 10 ms, page 5 ms, duplicates 14 ms, search 6 ms.
-- **Phase 3 — The home screen.** The app opens on a list of library cards, not on one hardcoded
-  path. `src/main/media/types.js` is the presentational half of Phase 4's registry — label, icon,
-  vocabulary, provider, the settings each type declares, and `status`, which is what makes Movies,
-  TV and Music render as "coming soon" rather than being hardcoded out of the list. A card's
-  numbers are one query (`librariesRepo.overview`); whether a scan is in flight is asked of the
-  main process instead, since a crash leaves the row saying `enriching` forever. `LibraryConfig` is
-  gone: the Audible region is a field the audiobook type declares, rendered by the same component
-  that will render a TMDB key, and the cache stats live in per-library settings. `test/ipc.test.js`
-  stubs Electron and walks add → scan → approve → execute over a temp fixture with a seeded cache.
-  Measured on the real library: 1,097 books, 863 needing attention, one card in 10.6 ms.
-- **Phase 4 — The media-type registry.** `src/main/media/index.js` is the seam: one directory per
-  type, and the core requires nothing under any of them. Audiobooks is still the only
-  implementation; movies, tv and music describe themselves and are refused by
-  `mediaTypes.ready()`, which is the one place "that type cannot do this yet" is said. A type
-  supplies `detectItem`, `classifyAll`, `identify`, `propose`, `computeIssues`, its `filters` (the
-  SQL fragments from Phase 2), its path `roles`, and a parser and comparer for the item folder's own
-  name. The scanner keeps the walk, the depth guard and the skip reporting; `structure.js` keeps the
-  diff but no longer knows what a segment means; preflight asks the type whether a directory is
-  itself an item, and refuses to run without an answer rather than defaulting the guard open.
-  `book` became `item` through the core, the IPC channels and the renderer — `metadata:book` is
-  `metadata:item`, `audnexus:search` is `metadata:search`, `BookCard` is `ItemCard` — and `PathDiff`
-  renders whatever roles the type names. Nothing user-visible changed. Two deviations from the plan
-  as written: `detectItem` takes one named-argument object so the scanner can lend it the `readDir`
-  that swallows unreadable directories, and `capabilities.unit` is `capabilities.moves`, since
-  `unit` was already the card's word for one item.
+- **`toItem` lets `extra` fill in what the name left unsaid** (`src/main/session.js`). An episode
+  called `03.mkv` takes its season from the `Season 02` folder, and a track called `04.flac` takes
+  almost everything from its tags; rebuilt from the name alone, the edit drawer re-proposed them
+  into the wrong place. Neither the name nor `extra` may overwrite the core's own fields — `kind`
+  decides which preflight guard applies.
+- **Music's track pattern is `{{disc}-}{track:02}{ - {title}}`**, not `{disc?}{track:02} - {title}`.
+  `{disc?}` drops its whole *segment*, and here the segment is the filename, so a single-disc album
+  would have proposed no name at all. Same reason audiobooks write `{position:02 - }{title}`: the
+  separator belongs to the number, or a standalone book is left with a stranded `" - "`.
+- **Layout presets put their punctuation inside the braces** — `{title}{ ({year})}` — so a film
+  with no year gets no stranded `()`. Every movie preset carries the edition, because two cuts of one
+  film would otherwise propose one folder and preflight would refuse the pair.
+- **The userData migration marker is a file, not a database row.** The `abs-organizer` copy has to
+  happen before the database is opened, so its marker cannot live inside it. The JSON import's
+  marker, by contrast, is an `app_setting` row written in the same transaction as the imported rows.
+  Both copy; neither ever moves or deletes.
+- **Partial scan scoping** (`library:scan-folder`): the scope is always the *top-level* folder the
+  drop is in, never anything narrower, or one disc of an album gets classified as the whole album.
+  The result is still a whole scan — rows outside the scope, and their skipped entries, are copied
+  with proposals, approvals and hand edits intact. Classification runs over the whole library
+  unless the type declares `classifiesLocally` (only music), and an outside item whose verdict
+  changes, or that the last scan never finished, is proposed again. Every refusal (outside the
+  library, the root itself, a hidden folder, a loose file, no full scan yet) happens *before* any
+  running lookup is stopped.
+- **One SQL fragment per filter answers both the tab's count and its list.** `test/filters.test.js`
+  keeps the old JS predicates and asserts the SQL still agrees with them.
+- **Preflight throws without the type's `looksLikeItemFolder`** rather than defaulting it — the
+  default would quietly pass the one check that stops a book landing inside another book.
+- **`src/shared/sidecars.mjs` uses no `node:path`** and takes the separator from the path it is
+  given, because the renderer imports it too and must not promise a rename the executor won't do.
+- **Movie folder-name heuristics:** a four-digit number is a year only inside film history (1888 to
+  a few years out), which is what tells "Blade Runner 2049" from "Inception 2010". A trailing
+  `-CAPS` is a release group only with no year to split on, in capitals, with more than one word
+  surviving it — "Alien - Covenant", "Spider-Man" and "X-MEN" all have the shape of "x264-SPARKS".
+  A year one out is a festival release, not a disagreement.
+- **The release-noise and video-file rules are shared** by movies and TV (`media/release-noise.js`,
+  `media/video.js`). Two copies would drift.
+- **A TV show resolves once per folder name and a season's episode list once per season**, so two
+  hundred episodes of one series cost two requests. `neverBulk` items are excluded from the bulk
+  *counts* as well as the bulk actions, or "Select safe fixes (5)" turns out to mean three.
+- **A case-only rename is not a collision.** On a case-insensitive volume both names stat as one
+  entry; preflight and the executor both allow it via `sameEntry`. (Undo does not yet — see below.)
+- **CLAUDE.md drift to fix when it is next edited:** the Movies section still says the scanner asks
+  for `strayFiles`; the hook has been `filesIn` since Phase 8.
 
-- **Phase 5 — Path templates.** `src/main/templates.js` is the layout engine: token substitution
-  with zero-padding, optional groups that take their whole path segment with them when empty, and
-  literal text inside a group that vanishes with its token. A media type declares its `tokens` and
-  its `templates`; the type says only what one item is worth to each token, and the engine lays it
-  out. `library.layout` holds either a preset id or a pattern of the user's own, resolved by
-  `mediaTypes.patternFor` once per scan and handed to `propose` and `rebuild`. Library settings has
-  a preset picker, a pattern box and a live preview against four real items spread across the newest
-  scan (`itemsRepo.spread`). A layout is validated before it is stored, so one that cannot render
-  never reaches the database. One deviation from the plan as written: the declared pattern is
-  `{position:02 - }{title}`, not `{position:02} - {title}`. The separator has to belong to the
-  number — a standalone book has no position, and the hardcoded builder dropped that `" - "` with
-  it — which makes one rule ("literal text inside a group goes with its token") do the job ` [asin]`
-  already needed, instead of two special cases. The audnexus proposal tests and
-  `test/structure.test.js` pass untouched.
+---
 
-- **Phase 6 — Movies.** The first genuine second type. `src/main/media/movies/` holds a TMDB
-  provider, a folder-name parser, classifications, issues, filters and three layout presets; the
-  scanner, diff, preflight, executor, journal and undo took it unchanged. Two heuristics carry the
-  parser: a four-digit number is a year only inside film history (1888 to a few years out), which is
-  the only thing that tells "Blade Runner 2049" from "Inception 2010" without asking a provider; and
-  a trailing `-CAPS` is a release group only with no year to split on, written in capitals, and with
-  more than one word surviving it — "Alien - Covenant", "Spider-Man" and "X-MEN" all have the shape
-  of "x264-SPARKS". The year does the work an author does for audiobooks: agreeing is a strong
-  signal, one year out is a festival release rather than a disagreement, and further out halves the
-  score, because an exact title with a wrong year is what a remake looks like.
+## Pre-release review (Dec 2026)
 
-  Three deviations from the plan as written, each because the code said so once it existed:
+A read of the whole app before signed installs: main process, IPC, every media type, the renderer,
+the tests and the build config. Each item below was checked against the code, and the ones marked
+*verified* were reproduced against a temp-directory fixture. Release-readiness gaps that belong to
+packaging are folded into Phase 10 instead of being listed twice.
 
-  - **`no_folder` is reported, not proposed.** A film loose in a flat library has no folder to move;
-    giving it one means moving a *file*, which Phase 7 gates and movies does not declare. So the
-    scanner gained `strayFiles` — asked of every folder it walks through, the library root included
-    — and loose films are reported with a reason instead of becoming items with proposals that
-    preflight would have to refuse. `no_folder` becomes a real classification in Phase 7.
-  - **`wrong_title` is an issue, not a classification**, like `wrong_author` for audiobooks:
-    classification answers from the name and depth alone, and anything metadata disagrees with is a
-    layer above it.
-  - **The layout presets write their punctuation inside the braces** — `{title}{ ({year})}` rather
-    than `{title} ({year})` — so a film with no year gets no stranded "()". Every preset carries the
-    edition too, because a library holding two cuts of one film would otherwise propose one folder
-    for both and have preflight refuse the pair.
+### Must fix before release
 
-  Two blind spots in the shared diff surfaced only because a second type has a different shape, and
-  both were fixed in the core rather than worked around: `location` (a move no path role accounts
-  for — a movie has one role, so a film on a genre shelf compared as identical to one at the root)
-  and `name` (a rename no parsed part accounts for — a parser reads past what it discards, so
-  "Inception.2010.1080p.BluRay.x264-SPARKS" and "Inception (2010)" come apart into the same title
-  and year). Both also caught cases audiobooks could never report: a book nested in an extra folder
-  no role names, and a folder differing from its proposal only in spacing. Whether being renamed
-  outright is structural is the type's call — release noise is what a film library needs tidying of,
-  a book's reworded title is taste.
+- [ ] **[Reliability] On macOS, closing the window and reopening it from the Dock leaves an app that
+      cannot scan, browse or execute.** `registerHandlers(win, db)` runs once (`src/main/index.js:145`)
+      and every handler closes over that first window; `activate` creates a new one
+      (`index.js:153-155`) without re-binding. After that, `win.webContents.send` in scan progress
+      (`src/main/ipc.js:462`) and execute progress (`ipc.js:850`) throw "Object has been destroyed",
+      and `dialog.showOpenDialog(win)` (`ipc.js:182`) has a dead parent. Execute is the worst case:
+      it has already appended `planned` events to `moves.log` (`ipc.js:834`) before the first send
+      throws. Fix: resolve the target window at call time (`BrowserWindow.fromWebContents(event.sender)`
+      or a `currentWindow()` getter) and guard every send with `isDestroyed()`.
+- [ ] **[Reliability] "Cancel scan" during the walk or tag read does not cancel — it produces a
+      finished-looking scan where everything unresolved reads as "no match".** *Verified.* Cancel
+      sets the placeholder run's flag and the provider's module-wide `_cancelled`
+      (`ipc.js:617-627`), but `startScan` never checks `cancelled()` after `classifyAll`
+      (`ipc.js:498-595`): it stores the scan and starts a fresh run with `cancelled: false`. Every
+      `identify` then returns `{ metadata: null, error: null }` at once (`audnexus.js:96`, and the
+      same line in `tmdb.js`, `tmdb-tv.js`, `musicbrainz.js`), so items are written as
+      `pending: false` with no metadata and often no issue, and the scan is `done`, not
+      `cancelled`. For music, a cancelled tag read also drops the unread tail (`pool.js`), so the
+      stored scan silently holds part of the library. Fix: check `cancelled()` after the walk and
+      after `classifyAll`; on cancel, either discard the scan or store it `cancelled` with every
+      unvisited item left `pending`.
+- [ ] **[Reliability] Cancelling one library's lookups silently ruins another library's of the
+      same type.** The `_cancelled` flag is per provider module, not per run, so cancelling
+      audiobook library A while audiobook library B is enriching turns the rest of B into
+      unmatched, un-flagged items and marks B `done` — which contradicts the "another library's
+      scan is none of this one's business" comment at `ipc.js:434`. Fix: pass the run's own
+      `isCancelled` into `identify` instead of a module flag, and keep the module flag only for
+      aborting the request in flight.
+- [ ] **[Security/UX] Dropping a file or folder anywhere except the review list navigates the
+      packaged app's window to it.** `will-navigate` allows any `file://` URL in production
+      (`index.js:96-99`), and only `LibraryView` handles drops (`LibraryView.jsx:273-306`; even
+      there, not while `scanning`). Dropping a folder on the home or settings screen replaces the
+      app with a directory listing and no way back; dropping an `.html` file loads it **with the
+      preload attached**, so it gets the whole `window.electron` bridge — execute, undo, update a
+      library's root. Fix: allow navigation only to the exact `dist/index.html` URL, and add a
+      document-level `dragover`/`drop` `preventDefault` in the renderer.
+- [ ] **[Reliability] Undo refuses to reverse a case-only rename.** *Verified* on APFS:
+      `brandon sanderson` → `Brandon Sanderson` moves, and its undo plan says "original location
+      is occupied". `checkOne` uses a bare `fs.existsSync(undoTo)` (`src/main/history.js:43`) where
+      preflight and the executor already use `sameEntry`. Fixing capitalisation is the commonest
+      thing this tool does, so it is the commonest thing to want to undo. Fix: the same
+      `existsSync && !sameEntry` test, plus a test beside the executor's.
+- [ ] **[Security/Release] Ship on patched dependencies.** The lockfile pins Electron **44.0.0**,
+      which has a high advisory (compromised eMudhra intermediates, fixed in 44.9.1) and several
+      moderate ones; 44.12 is current. `music-metadata` 11.15.0 has four DoS advisories (memory
+      exhaustion and a parser loop, fixed in 11.16.0) — and it parses every file in a music
+      library, in the main process. `npm audit` also flags vite 6.4.3 (dev server) and
+      `concurrently`'s `shell-quote`, which only matter to developers but are one `npm audit fix`
+      away. Fix: bump all of them and re-run the suite before the first signed build.
 
-  Phase 4 claimed the review screen was type-driven; this is where the half that wasn't showed up.
-  A type now also declares `card` (what fills the three slots, and what to show without a cover),
-  `editFields` (the drawer's form, down to the shape of a valid value and which field another
-  depends on), `searchWith`, `dupeFields` and `searchFields` — all field names, never values.
-  Nothing changed for audiobooks. Verified by running it: the home card, the filter tabs, the item
-  cards, the path diff and the edit drawer all render a movie library without a line of movie
-  vocabulary in any of them.
+### Should fix
 
-- **Phase 7 — File-level operations.** The original safety invariant, deliberately and narrowly
-  relaxed. `capabilities.renamesFiles` is enforced in two places: preflight refuses a file operation
-  from a type that has not declared it, and `executor.moveFile` refuses it again — so a stale
-  renderer, a future caller or a bug in the dispatch cannot get past both. Audiobooks never declares
-  it; two tests pin that, one at preflight and one that walks a whole audiobook scan and shows it
-  produces no file item even when the caller claims `kind: 'file'`.
+- [ ] **[Reliability] A scan interrupted by quitting shows a progress bar forever.** Quitting during
+      a first scan's lookups — which take tens of minutes — leaves the scan row `enriching`.
+      `scanSummary` reports that as `enriching: true` (`src/main/session.js:238`), so the review
+      screen shows "Looking up metadata — 0 of N" with a "Stop looking up" button that has no run
+      to stop (`LibraryView.jsx:361-372`), and never offers "Finish the lookups". Fix: at startup,
+      mark any `scanning`/`enriching` scan `cancelled`, which the existing notice already handles.
+- [ ] **[Reliability] Carried approvals are not re-checked against the proposal the user saw.**
+      `carryApprovals` matches on `rel_path` alone (`src/main/db/repo/items.js:396-405`), and
+      preflight's "proposal changed since scan" compares the database with itself — the renderer
+      sends what `items:approved` just read. So approve, change the layout, rescan, and the new
+      proposal is approved without being looked at. The confirm dialog does list the moves, but
+      the comment at `ipc.js:572-574` promises more than the code does. Fix: carry an approval only
+      where `proposed_rel_path` is unchanged (one more condition in the subquery).
+- [ ] **[Reliability] Execute and undo never yield the main thread.** Every rename is synchronous
+      (`executor.js:142-245`, `history.js:119-147`) and `await executor.move()` resolves as a
+      microtask, so a batch of hundreds of moves on a NAS holds the browser process for its whole
+      length: the window stops responding and the progress bar has nothing to paint with. Fix:
+      `await new Promise(setImmediate)` between moves (or move to `fs.promises`), and give undo a
+      progress event too.
+- [ ] **[Reliability] The rate limiter lets concurrent callers through together.** *Verified:* four
+      simultaneous callers of `rateLimiter(1000)` fire at 1, 1001, 1001, 1001 ms
+      (`src/main/http.js:65-72`) — each computes its wait from the same `last`. Concurrency happens:
+      an edit-drawer search during enrichment, or `refreshStale` running behind a new scan. For
+      MusicBrainz, exceeding one a second is how a client gets blocked. Fix: chain the throttle on a
+      promise so callers queue, and retry once on 429/503 honouring `Retry-After` instead of
+      recording "HTTP 503" as a lookup failure.
+- [ ] **[Reliability] Stale cache entries are only ever refreshed for audiobooks.** The stale set is
+      keyed on `enriched.metadata?.asin` (`ipc.js:330`), so a TMDB, TMDB TV or MusicBrainz entry
+      past 90 days is served stale on every scan and `refreshById` — which all four types
+      implement — is never called for it. Fix: key on `type.externalIdOf(enriched.metadata)`.
+- [ ] **[Reliability] The journal can lose a whole undo, and a failed append can abort a batch.**
+      `executeUndo` writes every `undone` event once, at the end (`history.js:145`), so a crash
+      or a dropped NAS mid-undo leaves reversed folders the log still calls `moved`. In the
+      executor, a `record()` that throws inside a `catch` (`executor.js:166-168`) escapes `move()`
+      and rejects the whole `proposals:execute`, skipping the scan relocation and the DB mirror
+      (`ipc.js:870-890`) for moves that did land. Fix: append per operation in undo, and catch
+      journal failures in the executor and report them as the move's result.
+- [ ] **[Reliability] `sameEntry` trusts the inode alone.** It is the only thing standing between a
+      rename and an existing file it would overwrite (POSIX `rename(2)` replaces a file silently),
+      yet it answers "same" for any two paths with equal `ino`/`dev` (`src/main/preflight.js:45-53`)
+      — hard links, and any filesystem that reports `ino` 0 (possible over SMB on Windows; not
+      verified). Fix: accept it only when the two paths differ by case alone, and treat `ino === 0`
+      as unknown.
+- [ ] **[Reliability/Release] No single-instance lock, and no handling of a database that will not
+      open.** Two instances share the database and can run two executes over one library.
+      `open(dbPath)` throwing (corrupt file, full disk) rejects `whenReady` and leaves a Dock icon
+      with no window (`index.js:115-125`). `migrate` also proceeds happily on a database from a
+      *newer* build (`db/migrations/index.js:17`). Fix: `app.requestSingleInstanceLock()` and focus
+      the existing window; wrap startup in `dialog.showErrorBox`; refuse a `user_version` above
+      `MIGRATIONS.length`.
+- [ ] **[UX] Errors arrive wrapped in Electron's IPC prefix.** "Error invoking remote method
+      'library:scan': Error: …" is shown as-is on the home screen (`App.jsx:106`), after execute
+      (`App.jsx:204`) and in library settings; only the partial scan strips it (`App.jsx:126`).
+      Changing a root to one that already has a library of that type surfaces a raw
+      "UNIQUE constraint failed" (`LibrarySettings.jsx:46`). Fix: unwrap once in the preload, and
+      have `libraries:update` reuse `inspectRoot` and say "That folder is already X".
+- [ ] **[UX] What a scan skipped is counted but never shown.** The header says "12 folders skipped"
+      (`LibraryView.jsx:329`) and nothing lists them, though `describeScan` sends every path and
+      reason. That list is where CLAUDE.md says loose films, unplaceable episodes, unreadable
+      folders and over-deep nesting are "reported". Fix: make the count a link to a simple list,
+      and say "folders and files", since many of them are files.
+- [ ] **[UX] Wording that still assumes folders or audiobooks.** The confirm dialog says "Move N
+      folders?" and "renames and relocates folders" for episodes and tracks
+      (`ConfirmMoves.jsx:44,49,88`); the executing screen says "Moving folders…" (`App.jsx:277`);
+      the search box says "Search title, author, path…" (`LibraryView.jsx:339`); the plan export's
+      columns are `author, series, position, asin` for every type (`ipc.js:931-942`). Fix: take
+      the noun from `type.unit`/`capabilities.moves`, the placeholder from `searchFields`, and the
+      CSV columns from the type's `editFields`.
 
-  `src/shared/sidecars.mjs` is the naming rule for the files that travel with an item — a film's
-  subtitles, `.nfo` and artwork. Shared with the renderer, so the review screen cannot promise a
-  rename the executor will not perform, which is why it uses no `node:path` and takes the separator
-  from the path it is given. The set moves as one operation and rolls back if any rename fails; undo
-  reverses the group or none of it, keyed on a new `group` field in `moves.log` beside `kind`.
-  Entries written before either read as `'folder'` and stand alone.
+### Nice to have
 
-  Movies is the one type that declares it, for one purpose: `foldFlatFiles`, off by default and set
-  per library. Off, a loose film is reported and left alone as in Phase 6; on, it becomes an item
-  with `kind: 'file'`, classified `no_folder`, proposing `Title (Year)/Title (Year).mkv`. The review
-  card shows every file the move touches, because approving is one decision about the film and it
-  touches more than the path line says.
-
-  Three things this turned up that were not on the checklist, all fixed:
-
-  - **The executor acted on what the renderer sent**, while preflight checked what the scan
-    recorded. The paths agreed — preflight enforces that — but the *kind* did not have to, so a
-    caller could ask for a file operation by saying so and reach a different guard from the one that
-    had just approved a folder move. Execution now takes the item from the record.
-  - **A rename that only changed case was refused as a collision with itself.** On a
-    case-insensitive volume both names exist and are one directory, so `brandon sanderson` →
-    `Brandon Sanderson` failed — and fixing capitalisation is exactly what this tool is for. Fixed
-    for folders as well as files.
-  - **Undo never pruned the folder it emptied.** Harmless while everything was a folder move;
-    filing a loose film creates a folder, and undoing that left an empty one behind for the next
-    scan to report.
-
-- **Phase 8 — TV shows.** Television inverts what the other types assume: an episode is a *file*,
-  and the show and season folders above it are containers whose names the episode's own move
-  corrects. So no folder is ever an item, `capabilities.moves` is `'file'`, and this is the second
-  type to declare `renamesFiles` — which is why Phase 7 came first. `tv/episode.js` reads S01E01,
-  the older 1x01, two or three episodes in one file, specials in season zero, anime numbered
-  straight through, and daily shows numbered by date; absolute numbering is counted into a season
-  through the provider's season list, and a date is matched against air dates. TMDB TV sits behind
-  its own cache namespace — "Fargo" is both a film and a show — reusing the movie library's key. A
-  show resolves once per folder name and a season's episode list once per season, so two hundred
-  episodes of one series cost two requests.
-
-  Specials and multi-episode files are `neverBulk` on the media type: approvable one at a time,
-  never swept up by a bulk action, and excluded from the counts too so "Select safe fixes (5)" never
-  turns out to mean three.
-
-  One deviation from the plan as written: **`parent_item_id` is not used.** The three-level
-  hierarchy is expressed by the path roles the diff already had — show / season / episode, the same
-  mechanism as author / series / book — and an episode's move carries its show and season folders
-  with it, the old ones pruned when they empty. Show and season rows would have been items that
-  never move, and nothing needed them: the review screen is a flat list of episodes, exactly as the
-  mock draws it. The column stays for Music, where an album genuinely is a move unit with tracks
-  under it.
-
-  Two things this turned up, both fixed in the core:
-
-  - **A parsed name could overwrite a path role of the same name.** Television is the first type
-    whose parser and roles share vocabulary — a `show` and a `season` in the file name, and folders
-    of those names above it — and `describeLocation` flattened both into one object. A library where
-    every show folder needed renaming reported none of them. The two halves are now compared
-    separately and still flattened for the issue rules, and a conformance test pins that no type's
-    reported components collide with its role ids.
-  - **A review card with an empty title rendered a blank line** rather than falling back to the
-    item's own name.
-
-  The release-noise rules and the video-file rules are now shared with movies (`media/release-noise.js`,
-  `media/video.js`): a film and an episode arrive damaged the same way and meet the same extras
-  folders, and two copies would drift. The scanner hook `strayFiles` became `filesIn`, since for
-  television it is not strays but the entire library.
-
-
-
-
-
-
-- **Phase 9 — Music.** The last type, and the one that inverts what the other three are built on.
-  An audiobook folder's name is the only signal there is; a track carries its artist, album, number
-  and title *inside the file*, written once by whatever ripped the disc and untouched by the twenty
-  years of copying between drives that mangled the path. So the tags are read during the scan and
-  MusicBrainz is asked only about what they leave unsaid — which is also the only way a library of
-  eighteen thousand tracks ever finishes, since one request a second would be five hours.
-  `music-metadata` is ESM-only and this process is CommonJS, so it arrives through a dynamic
-  import, resolved once. Six edge cases are classifications of their own: Various Artists,
-  compilations, multi-disc sets, box sets, live albums and remasters — each an *album*-level
-  question wearing a track's clothes, which is why tracks are grouped by the folder they share
-  before any of them is labelled.
-
-  Three deviations from the plan as written:
-
-  - **The track is the item, not the album folder.** The plan predates Phase 8, which showed that
-    this app expresses a hierarchy by letting the leaf's move correct the containers above it. The
-    plan's own template is a *track* path, and its performance target is 18,000 **items** — which
-    is tracks, not the 1,200 albums they sit in. So a track is a file, exactly as an episode is;
-    the artist and album folders are corrected by each track's own move and the emptied ones
-    pruned. `parent_item_id` therefore stays unused, as it has since Phase 8.
-  - **A multi-disc set's disc folder is not a path role.** Both media servers read "2-04" from one
-    album folder, so the disc travels in the file name and the disc folder is flattened away by the
-    move. Three roles, not four.
-  - **The declared pattern is `{{disc}-}{track:02}{ - {title}}`**, not `{disc?}{track:02} - {title}`.
-    `{disc?}` drops its whole *segment* when empty, and here the segment is the filename — a
-    single-disc album would have proposed no name at all. Writing the punctuation inside the braces
-    is the same rule `{position:02 - }` needed in Phase 5, and it also stops a track nothing knows
-    the name of being called "03 - ".
-
-  Two things this turned up in the core, both fixed there:
-
-  - **An item rebuilt from its row lost what the scan worked out.** `toItem` read a type's fields
-    off the name and would not let `extra` overwrite any of them, so an episode called `03.mkv` —
-    whose season comes from the `Season 02` folder holding it — came back with no season and no
-    episode number, and the edit drawer re-proposed it into a season it had never been in. `extra`
-    now fills in what the name left unsaid; the core's own fields stay untouchable either way,
-    because `kind` decides which preflight guard applies.
-  - **The diff stored both sides of its own comparison.** The issue rules read `current` and
-    `proposed` once, in the same breath as the diff is made, and nothing ever reads them back —
-    but they were being written to the database, each holding its contents twice. On an
-    18,000-track library that was 14.1 MB of the largest column in the schema.
-
-  Measured on a generated 18,000-track library, 900 albums under 300 artists, all fully tagged:
-  scan 2.1 s, enrichment 0.5 s, counts 32 ms, page 1–3 ms, duplicates 75 ms, search 44 ms, home
-  card 3 ms. Nothing needed making faster. What needed fixing was the size on disk — 43.3 MB for
-  one scan, and a library keeps three — which the two changes above brought to 25.0 MB.
-- **Partial scan — drop a folder to rescan it.** Not a planned phase; it came from wanting new
-  arrivals picked up without walking the whole library. A folder dragged onto the review screen
-  goes to `library:scan-folder`, and the renderer reads its path with `webUtils.getPathForFile`.
-  What the rest of the app depends on:
-  - **The scope is the top-level folder the drop is in**, never anything narrower. That is the
-    unit a type's cross-item reasoning stays inside, so one disc of an album is never classified
-    as the whole album.
-  - **The result is still a whole scan.** Items outside the scope are copied from the latest scan
-    with their proposals, approvals and hand edits, and so are their skipped entries. Filters,
-    counts, duplicate groups and preflight still read one scan.
-  - **Classification still runs over the whole library**, because a duplicate is a fact about two
-    folders. An item outside the scope whose verdict changes, or that the last scan never finished,
-    is proposed again. `classifiesLocally` opts a type out of this, and only music declares it.
-  - **A bad drop is refused before running lookups are stopped:** outside the library, the root
-    itself, a hidden folder, a loose file, or a library that has never had a full scan.
-  - Covered by the ipc and scanner tests. A real drag in the running app has not been tried yet.
+- [ ] **[UX/Reliability] Emptied folders survive a move when the OS has left junk in them.**
+      `pruneEmptyAncestors` needs `readdirSync(dir).length === 0` (`executor.js:183`), so a folder
+      holding only `.DS_Store`, `._*`, `Thumbs.db` or `desktop.ini` — routine on a NAS browsed from a
+      Mac — is left behind. It also climbs only two levels, so a track moved out of
+      `Artist/Album/CD1/` leaves an empty `Artist/`. Fix: ignore that junk list when deciding
+      "empty", and prune up to the type's role depth.
+- [ ] **[Reliability] `cache:stats` and `cache:clear` throw `ReferenceError: PROVIDER is not
+      defined`** for a library id that no longer exists (`ipc.js:956`). *Verified.* Fix: return
+      empty stats.
+- [ ] **[Security] The IPC surface trusts the renderer more than it needs to.** `libraries:update`
+      writes `rootPath` and even `mediaType` with no main-side check (`ipc.js:91-102`,
+      `db/repo/libraries.js:50-56`); `libraries:ensure` creates a library without `inspectRoot` and
+      nothing in the renderer calls it (`preload.js:36`). Fix: drop `ensure` from the bridge,
+      refuse `mediaType` in a patch, and re-inspect a changed root in the handler.
+- [ ] **[Security] API keys are stored in plain text and sent to the renderer.** The TMDB key lives
+      in `library.options` and rides along in every home card (`session.js:48-58`). Fix: encrypt
+      with `safeStorage` and send the renderer only whether a key is set.
+- [ ] **[Security] Plan export is open to CSV formula injection.** A folder name or provider title
+      starting with `=`, `+`, `-` or `@` becomes a formula when the CSV is opened in a spreadsheet
+      (`ipc.js:926-929`). Fix: prefix those cells with `'`. Also drop the leading `#` comment line,
+      which spreadsheets read as the first data row.
+- [ ] **[Security] Tidy the CSP.** The header policy is the one enforced (see Verified facts), but
+      `index.html`'s `<meta>` still allows `'unsafe-inline'` scripts and any `https:` image. Make
+      them say the same thing so nobody relies on the weaker one.
+- [ ] **[Reliability] Preflight does not check name length.** A long title plus subtitle and ASIN
+      can pass 255 bytes and fail with `ENAMETOOLONG` mid-batch. Fix: check every proposed segment's
+      UTF-8 byte length in preflight.
+- [ ] **[Reliability] A custom layout can render without the item's own folder.** `validate` checks
+      the last segment *has* a token, not that it can be non-empty (`templates.js:141-170`), so
+      `{author}/{asin}` proposes a book with no ASIN as its author folder. Preflight usually refuses
+      it as "destination already exists", but not always. Fix: refuse a proposal whose segment count
+      is short of the pattern's non-optional segments.
+- [ ] **[UX] History says how many, never what.** A batch row is counts only
+      (`HistoryView.jsx:56-77`), and a partial undo says "Reverted 3 of 5" with no reasons. Fix:
+      expandable rows with each move's from/to, and the undo failures listed.
+- [ ] **[UX] The add-library flow is not a proper dialog.** No `role="dialog"`, no Escape, and a
+      stray click on the backdrop throws away the whole flow (`AddLibrary.jsx:66-67`).
+- [ ] **[UX] Buttons that say where they don't go.** Summary's "Library config" and the review
+      screen's back button ("Back to library config") both go to the home screen
+      (`SummaryView.jsx:78`, `LibraryView.jsx:323`).
+- [ ] **[UX] The TMDB key's help text names themoviedb.org but does not link to it.** The window
+      already routes `https:` links to the browser; give the setting a link.
+- [ ] **[Reliability] The global `concurrency` setting is stored and never read**
+      (`session.js:28`). Remove it, or wire it to something, and update CLAUDE.md either way.
 
 ---
 
 ## Phase 10 — Ship
 
-- [x] **App icon.** `design-sprint/app-icon-maybe.png` was the chosen direction — a snail shell
-      spiral fused with a stack of folder tabs, in the app's purple/magenta on deep purple. Four
-      alternates sit in `design-sprint/icon-options/`. `build/make-icon.sh` regenerates the icon
-      from that source; the constants in it were measured off the art and are the reason it is a
-      script rather than a one-liner:
-  - [x] The source was **1254×1254 RGB with no alpha channel**, its rounded square baked against
-        black and its own edges soft over ~25px, so the shape is rebuilt rather than reused. The
-        tile's black corners and soft rim are replaced with a synthesized gradient matching the
-        tile's own background (`srgb(22,2,76)` → `srgb(17,1,58)`), feathered so the seam lands on
-        near-flat dark purple and does not show. Cropping into the art instead was tried and
-        rejected: it cut the artwork's margins from 8.5% to 2%
-  - [x] The body is inset to Apple's grid — 824×824 centred on a 1024 canvas — and shaped with a
-        **continuous-curve squircle**, not a circular round-rect, at Apple's 185.4 radius and 0.6
-        corner smoothing. A subtle drop shadow matches what Apple's own icons carry
-  - [x] `build/icon.png` exported at 1024×1024, 8-bit with alpha. Verified end to end: a `--dir`
-        mac build generates `icon.icns` at 1024 with its alpha intact
-  - [x] The spiral is now the in-app brand mark (`src/renderer/components/BrandMark.jsx`),
-        replacing the inline SVG snail lifted from `design-sprint/home-screen.js`. It is one
-        stroke — five chained half-circles of growing radius — so it holds together down to 16px
-        and in a single colour. The folder tabs were tried alongside it and dropped; at 26px they
-        read as motion lines, not folders
-- [x] **Rename the GitHub repo** `abs-organizer` → `snail-wrangler` (deferred here from Phase 0),
-      then update `homepage`, `repository` and the `User-Agent` URL in `src/main/http.js`, and
-      `git remote set-url origin` locally. The `abs-organizer` references that remain are the
-      *userData* ones — `LEGACY_DIR_NAMES` in `user-data-migration.js` and its tests — and they name
-      a directory on disk that is still called that. They must not be renamed with the repo
 - [ ] DMG background for the new name
-- [x] README rewrite: what it does, the four types, the safety model, how undo works
-- [x] First-run experience: no libraries, clear next step — the empty-state copy and the add-folder
-      placeholder both still said "audiobooks" after Movies/TV/Music shipped
-- [ ] Verify `git clone && npm install && npm start` on a clean machine — the whole point
+- [ ] Verify `git clone && npm install && npm start` on a clean machine — the whole point. Two
+      things will trip it first:
+  - [ ] `vite.config.js` has `port: 5173` without `strictPort: true`. If 5173 is taken, Vite moves
+        to 5174 while `wait-on` keeps waiting on 5173 — or worse, connects to whatever is there
+  - [ ] `engines` says `node >= 22`, but `node:sqlite` is only unflagged from 22.13, so `npm test`
+        fails on an older 22. Say `>=22.13` (or `>=24`, which is what Electron runs)
+- [ ] Bump Electron and `music-metadata` first (see the review above) — signing a build on 44.0.0
+      bakes the advisories in
+- [ ] **macOS signing and notarization.** Nothing in `build` configures it yet. Add an explicit
+      `build/entitlements.mac.plist` (Electron needs `allow-jit` and
+      `allow-unsigned-executable-memory` under the hardened runtime), `hardenedRuntime: true`,
+      `notarize` with the team id, and keep the Apple credentials in the environment, never the repo
+- [ ] **macOS privacy prompts.** The whole app is reading `/Volumes`. Add
+      `NSNetworkVolumesUsageDescription` and `NSRemovableVolumesUsageDescription` (and the
+      Documents/Desktop/Downloads strings) under `mac.extendInfo`, then check on a clean Mac that
+      the prompt appears and that a denial gives a readable error rather than an empty scan
+- [ ] **Windows signing.** Unsigned NSIS installers hit SmartScreen. Decide on a certificate (or
+      Azure Trusted Signing, which electron-builder 26 supports) before the first public build
+- [ ] **Linux.** Launch the AppImage on Ubuntu 24.04: its AppArmor restriction on unprivileged user
+      namespaces stops many Electron AppImages at the sandbox. Decide whether to ship a `.deb` too
+- [ ] **Smoke-test the packaged build, not just the dev one.** The things only a packaged build
+      exercises: the renderer's module script loading from `file://`, the header CSP, and
+      `music-metadata` arriving through a dynamic `import()` from inside `app.asar`. Scan a small
+      music fixture in a `--dir` build and confirm tags are read
+- [ ] **App menu.** With no menu set, the default one ships, including Toggle Developer Tools and a
+      Reload that, after any accidental navigation, reloads the wrong page. Set a minimal menu
+- [ ] **Auto-update: decide, and say so.** There is none. If 0.2.0 ships without it, the README
+      should say updates are manual
+- [ ] Try a real drag of a folder onto the review screen in the running app — the partial scan is
+      covered by the ipc and scanner tests but has never been driven by hand
 - [ ] `npm run dist` for macOS / Windows / Linux under the new appId
 - [ ] Bump to `0.2.0`
 
@@ -480,32 +452,16 @@ so that is still not the case.
 
 ---
 
-## Appendix B — What carries over
+## Appendix B — Open questions
 
-From the earlier analysis, revisited against the current tree:
+Not blocking; worth answering before the work that needs them.
 
-| | lines | modules |
-|---|---|---|
-| Already media-agnostic | ~870 | `atomic`, `paths`, `http`, `executor`, `history`, `store`, `index`, `ConfirmButton`, `FilterBar`, `HistoryView`, `ScanView`, `SummaryView` |
-| Machinery generic, vocabulary specific | ~1,600 | `structure`, `match`, `preflight`, `LibraryView`, `BookCard`, `PathDiff`, `EditDrawer`, `ConfirmMoves` |
-| Genuinely audiobook-only | ~1,550 | `audnexus`, `audible`, `asin`, `classifier`, `issues`, the scanner's audio rules, and the coupling concentrated in `ipc.js` |
+1. **TMDB key** — per library or one global key reused by Movies and TV? *(Built per library: the
+   key is a field on the movie and TV types, stored in `library.options`. Revisit if the typing
+   grates — and if the key moves to `safeStorage` per the review above, a single global key may be
+   the simpler thing to protect.)*
 
-`ipc.js` is where the coupling actually lives. Phases 1 and 2 have each taken a bite out of it —
-storage and queries are behind the repos now — but it is still the file that knows the audiobook
-pipeline by name. Phase 4 is what turns it into a dispatcher over the registry.
-
----
-
-## Appendix C — Open questions
-
-Not blocking; worth answering before the phase that needs them.
-
-1. **TMDB key** — per library or one global key reused by Movies and TV? *(Plan assumes per library,
-   which is more typing but keeps libraries self-contained. Phase 3 built it that way — the key is a
-   field on the movie and TV types, stored in `library.options`. Revisit if the typing grates.)*
-
-Answered questions are removed as their phase reaches them and the answer goes wherever it is acted
-on. So far: the repo rename moved to Phase 10, scan retention is three per library, the add-library flow
-asks for a display name prefilled with the media type's, and Plex vs Jellyfin is one organizer with a
-preset per library — Phase 5 made presets data on the media type, so a second convention is a row in
-`templates`, not a second kind of library.
+Answered questions are removed once acted on. So far: the repo rename (done in Phase 10), scan
+retention (three per library), the add-library flow's display name (prefilled with the media
+type's), and Plex vs Jellyfin (one organizer with a preset per library — a second convention is a
+row in `templates`, not a second kind of library).
