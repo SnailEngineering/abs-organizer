@@ -154,7 +154,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       document-level `dragover`/`drop` `preventDefault` in the renderer. *(The renderer half was
       already in `src/renderer/index.jsx` from the partial-scan commit; the main-process half is now
       `src/main/navigation.js`, which also stops a prefix match letting `localhost:51730` in dev.)*
-- [ ] **[Reliability] Undo refuses to reverse a case-only rename.** *Verified* on APFS:
+- [x] **[Reliability] Undo refuses to reverse a case-only rename.** *Verified* on APFS:
       `brandon sanderson` → `Brandon Sanderson` moves, and its undo plan says "original location
       is occupied". `checkOne` uses a bare `fs.existsSync(undoTo)` (`src/main/history.js:43`) where
       preflight and the executor already use `sameEntry`. Fixing capitalisation is the commonest

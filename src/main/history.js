@@ -2,6 +2,7 @@ const fs = require('fs')
 const path = require('path')
 const { readLog, appendEvents, pruneEmptyAncestors } = require('./executor')
 const { isInsideRoot } = require('./paths')
+const { sameEntry } = require('./preflight')
 
 // List past batches summarised from moves.log. Each batch reports the
 // timestamp, move counts by status, and whether any entries are still
@@ -40,7 +41,12 @@ function checkOne(entry, libraryPath) {
   if (!isInsideRoot(undoFrom, libraryPath)) return { entry, ok: false, reason: 'current path outside library root' }
   if (!isInsideRoot(undoTo, libraryPath)) return { entry, ok: false, reason: 'original path outside library root' }
   if (!fs.existsSync(undoFrom)) return { entry, ok: false, reason: `${what} no longer at recorded location` }
-  if (fs.existsSync(undoTo)) return { entry, ok: false, reason: 'original location is occupied' }
+  // On a case-insensitive volume the original of a capitalisation fix still
+  // "exists" — it is the folder itself, under the name it has now. The same
+  // test preflight and the executor use, so what could be done can be undone.
+  if (fs.existsSync(undoTo) && !sameEntry(undoFrom, undoTo)) {
+    return { entry, ok: false, reason: 'original location is occupied' }
+  }
   return { entry, ok: true, undoFrom, undoTo }
 }
 

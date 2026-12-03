@@ -63,6 +63,24 @@ test('moveFolder: preflight approves a case-only rename, and the executor must n
   assert.ok(fs.existsSync(path.join(to, 'a.m4b')))
 })
 
+test('undo: a case-only rename can be put back', async () => {
+  // The executor lets a capitalisation fix through; undo checked the original
+  // name with a plain existsSync, which on a case-insensitive volume is the
+  // folder itself, and refused it as occupied.
+  const root = tmpLib()
+  const from = mkBook(root, path.join('Author', 'brandon sanderson'))
+  const to = path.join(root, 'Author', 'Brandon Sanderson')
+  const batchId = planBatch(root, [{ path: from, proposedPath: to }])
+  const moved = await moveFolder({ path: from, proposedPath: to }, root, batchId)
+  assert.equal(moved.status, 'moved', moved.reason)
+
+  const [plan] = planUndo(root, batchId)
+  assert.equal(plan.ok, true, plan.reason)
+  const [result] = executeUndo(root, batchId)
+  assert.equal(result.status, 'undone', result.reason)
+  assert.deepEqual(fs.readdirSync(path.join(root, 'Author')), ['brandon sanderson'])
+})
+
 test('moveFolder: refuses an occupied destination without disturbing it', async () => {
   const root = tmpLib()
   const from = mkBook(root, 'Source', ['from.m4b'])
