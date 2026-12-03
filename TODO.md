@@ -295,6 +295,22 @@ left behind that the rest of the plan depends on is noted here or in the appendi
   scan 2.1 s, enrichment 0.5 s, counts 32 ms, page 1–3 ms, duplicates 75 ms, search 44 ms, home
   card 3 ms. Nothing needed making faster. What needed fixing was the size on disk — 43.3 MB for
   one scan, and a library keeps three — which the two changes above brought to 25.0 MB.
+- **Partial scan — drop a folder to rescan it.** Not a planned phase; it came from wanting new
+  arrivals picked up without walking the whole library. A folder dragged onto the review screen
+  goes to `library:scan-folder`, and the renderer reads its path with `webUtils.getPathForFile`.
+  What the rest of the app depends on:
+  - **The scope is the top-level folder the drop is in**, never anything narrower. That is the
+    unit a type's cross-item reasoning stays inside, so one disc of an album is never classified
+    as the whole album.
+  - **The result is still a whole scan.** Items outside the scope are copied from the latest scan
+    with their proposals, approvals and hand edits, and so are their skipped entries. Filters,
+    counts, duplicate groups and preflight still read one scan.
+  - **Classification still runs over the whole library**, because a duplicate is a fact about two
+    folders. An item outside the scope whose verdict changes, or that the last scan never finished,
+    is proposed again. `classifiesLocally` opts a type out of this, and only music declares it.
+  - **A bad drop is refused before running lookups are stopped:** outside the library, the root
+    itself, a hidden folder, a loose file, or a library that has never had a full scan.
+  - Covered by the ipc and scanner tests. A real drag in the running app has not been tried yet.
 
 ---
 
