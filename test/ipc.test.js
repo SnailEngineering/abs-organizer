@@ -1331,3 +1331,52 @@ test('ipc: a partial music scan reads the dropped artist\'s tags and nobody else
   assert.equal(after.find(t => t.folderName === '02 - Something.mp3').metadata.title, 'Something')
   db.close()
 })
+
+// --- the window is not for the life of the process ------------------------
+
+// On macOS closing the window leaves the app running and the Dock makes a new
+// one. The handlers are registered once, so they have to ask for the window
+// each time rather than keep the first — a destroyed one throws on send.
+test('ipc: a window closed and reopened still gets progress, and the work does not fail', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-ipc-'))
+  const db = open(path.join(dir, 'snail-wrangler.db'))
+  const first = fakeWindow()
+  let current = first
+  handlers.clear()
+  registerHandlers(() => current, db)
+  const invoke = async (channel, ...args) => handlers.get(channel)({}, ...args)
+
+  const root = tempDir('reopen')
+  const book = path.join(root, 'Brandon Sanderson', 'Warbreaker [B003EZYDBO]')
+  fs.mkdirSync(book, { recursive: true })
+  fs.writeFileSync(path.join(book, '01.m4b'), '')
+  // Seeded, so the lookup behind the scan never reaches the network.
+  require('../src/main/db/repo/cache').forProvider(db, 'audnexus').setById('B003EZYDBO', {
+    metadata: {
+      asin: 'B003EZYDBO', title: 'Warbreaker', authors: ['Brandon Sanderson'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    },
+  })
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root, name: 'Audiobooks' })
+
+  // Closed: a destroyed window throws if anything still talks to it.
+  first.isDestroyed = () => true
+  first.webContents.send = () => { throw new Error('Object has been destroyed') }
+  current = null
+  const unwatched = await invoke('library:scan', library.id)
+  assert.equal(unwatched.total, 1, 'nobody watching is no reason for a scan to fail')
+
+  // Reopened from the Dock.
+  const second = fakeWindow()
+  current = second
+  await invoke('library:scan', library.id)
+  assert.ok(second.sent.some(([channel]) => channel === 'scan:progress'), 'progress reaches the new window')
+
+  // Its lookups report to the new window too, and finish before the
+  // database is closed under them.
+  for (let i = 0; i < 200 && !second.sent.some(([channel]) => channel === 'metadata:done'); i++) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(second.sent.some(([channel]) => channel === 'metadata:done'))
+  db.close()
+})

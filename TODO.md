@@ -116,7 +116,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 
 ### Must fix before release
 
-- [ ] **[Reliability] On macOS, closing the window and reopening it from the Dock leaves an app that
+- [x] **[Reliability] On macOS, closing the window and reopening it from the Dock leaves an app that
       cannot scan, browse or execute.** `registerHandlers(win, db)` runs once (`src/main/index.js:145`)
       and every handler closes over that first window; `activate` creates a new one
       (`index.js:153-155`) without re-binding. After that, `win.webContents.send` in scan progress

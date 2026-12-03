@@ -141,17 +141,21 @@ app.whenReady().then(async () => {
   const themeSetting = () => settingsRepo.get(db, 'theme', 'system')
   const background = () => backgroundFor(themeSetting(), nativeTheme.shouldUseDarkColors)
 
-  const win = createWindow(background())
-  registerHandlers(win, db)
+  // The window is not for the life of the process: on macOS closing it leaves
+  // the app running, and the Dock opens a new one. Everything that needs the
+  // window asks for the current one rather than keeping the first.
+  let win = createWindow(background())
+  const currentWindow = () => (win && !win.isDestroyed() ? win : null)
+  registerHandlers(currentWindow, db)
 
   // On `system`, the OS switching theme under a running app has to move the
   // window's background with it — the renderer follows via matchMedia.
   nativeTheme.on('updated', () => {
-    if (themeSetting() === 'system' && !win.isDestroyed()) win.setBackgroundColor(background())
+    if (themeSetting() === 'system') currentWindow()?.setBackgroundColor(background())
   })
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(background())
+    if (BrowserWindow.getAllWindows().length === 0) win = createWindow(background())
   })
 })
 

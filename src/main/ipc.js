@@ -33,7 +33,26 @@ const KEEP_SCANS = 3
 // screen.
 const PREVIEW_SAMPLES = 4
 
-function registerHandlers(win, db) {
+// `windowFor` is a function answering the window that is open right now, or a
+// single window. Handlers are registered once per process, but on macOS the
+// window is not: closing it leaves the app running, and the Dock makes a new
+// one. Anything that closed over the first window would be talking to a
+// destroyed object from then on — an execute would have written its plan to
+// moves.log and then thrown on its first progress update.
+function registerHandlers(windowFor, db) {
+  const currentWindow = () => {
+    const win = typeof windowFor === 'function' ? windowFor() : windowFor
+    return win && !win.isDestroyed() ? win : null
+  }
+  // Progress is a courtesy to whoever is watching. Nobody watching is no
+  // reason for the work behind it to fail.
+  const send = (channel, data) => currentWindow()?.webContents.send(channel, data)
+  // A dialog with no live window to belong to is still a dialog.
+  const showDialog = (kind, options) => {
+    const win = currentWindow()
+    return win ? dialog[kind](win, options) : dialog[kind](options)
+  }
+
   // Scans are per library and run independently: starting or cancelling one
   // must not touch another library's. Keyed by library id.
   const enrichments = new Map()
@@ -63,9 +82,7 @@ function registerHandlers(win, db) {
     const settings = session.saveGlobalSettings(db, patch)
     // The window's own background is what paints before the renderer has a
     // frame. Leaving it behind means the next launch flashes the old theme.
-    if (!win.isDestroyed()) {
-      win.setBackgroundColor(backgroundFor(settings.theme, nativeTheme.shouldUseDarkColors))
-    }
+    currentWindow()?.setBackgroundColor(backgroundFor(settings.theme, nativeTheme.shouldUseDarkColors))
     return settings
   })
 
@@ -179,7 +196,7 @@ function registerHandlers(win, db) {
   })
 
   ipcMain.handle('dialog:open-folder', async () => {
-    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+    const result = await showDialog('showOpenDialog', { properties: ['openDirectory'] })
     return result.canceled ? null : result.filePaths[0]
   })
 
@@ -332,9 +349,7 @@ function registerHandlers(win, db) {
       run.pending.push(session.toRecord(enriched, { matchScore, type }))
       if (run.pending.length >= WRITE_BATCH) flush(run)
 
-      if (!win.isDestroyed()) {
-        win.webContents.send('metadata:item', { libraryId, scanId, item: enriched, done, total: items.length })
-      }
+      send('metadata:item', { libraryId, scanId, item: enriched, done, total: items.length })
     }
 
     flush(run)
@@ -342,9 +357,7 @@ function registerHandlers(win, db) {
     scansRepo.prune(db, libraryId, KEEP_SCANS)
     if (enrichments.get(libraryId) === run) enrichments.delete(libraryId)
 
-    if (!win.isDestroyed()) {
-      win.webContents.send('metadata:done', { libraryId, scanId, ...progress() })
-    }
+    send('metadata:done', { libraryId, scanId, ...progress() })
 
     // Not awaited: the library is already usable and this only warms the cache
     // for next time.
@@ -459,7 +472,7 @@ function registerHandlers(win, db) {
     const cancelled = () => placeholder.cancelled || enrichments.get(library.id) !== placeholder
 
     const progress = (phase, message, value) =>
-      win.webContents.send('scan:progress', { libraryId: library.id, phase, message, progress: value })
+      send('scan:progress', { libraryId: library.id, phase, message, progress: value })
 
     const noun = n => (n === 1 ? type.unit.replace(/s$/i, '') : type.unit).toLowerCase()
 
@@ -847,7 +860,7 @@ function registerHandlers(win, db) {
     const results = []
     for (let i = 0; i < approved.length; i++) {
       const proposal = approved[i]
-      win.webContents.send('execute:progress', {
+      send('execute:progress', {
         current: i + 1,
         total: approved.length,
         from: proposal.path,
@@ -916,7 +929,7 @@ function registerHandlers(win, db) {
     const rows = selected.length > 0 ? selected : offerable
 
     const stamp = new Date().toISOString().slice(0, 10)
-    const result = await dialog.showSaveDialog(win, {
+    const result = await showDialog('showSaveDialog', {
       title: 'Export move plan',
       defaultPath: `snail-wrangler-plan-${stamp}.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
