@@ -21,11 +21,6 @@ const MIN_AUTO_MATCH_SCORE = 0.55
 
 const throttle = rateLimiter(REQUEST_INTERVAL_MS)
 
-let _cancelled = false
-function cancel() { _cancelled = true }
-function resetCancel() { _cancelled = false }
-function isCancelled() { return _cancelled }
-
 // A library with no key configured is not an error to retry — it is a setting
 // to fill in, which the home card already says as "not configured".
 const NO_KEY = 'no TMDB API key configured'
@@ -149,7 +144,6 @@ async function withDetail(match, cache, apiKey) {
 // Returns { metadata, error, fromCache, matchScore }. `metadata` is null when
 // nothing matched; `error` is set only on a network or configuration failure.
 async function fetchMetadata(item, cache = null, { tmdbApiKey } = {}) {
-  if (_cancelled) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
   if (!tmdbApiKey) return { metadata: null, error: NO_KEY, fromCache: false, matchScore: 0 }
 
   // An id written into the folder name is definitive — no search can beat it.
@@ -263,6 +257,5 @@ function buildProposal(item, metadata, libraryRoot, options = {}) {
 module.exports = {
   fetchMetadata, buildProposal, layoutValues, normalize, search, fetchById,
   searchBestMatch, searchTitleMulti, fetchOneById, scoreCandidate, rankCandidates,
-  cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE, IMAGE_BASE, NO_KEY,
 }

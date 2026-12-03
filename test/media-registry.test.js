@@ -39,7 +39,7 @@ const DESCRIPTION = ['label', 'kind', 'service', 'unit', 'icon', 'provider']
 const BEHAVIOUR = [
   'detectItem', 'looksLikeItemFolder', 'fieldsFromName', 'identityOf', 'externalIdOf',
   'extraFor', 'classifyAll', 'computeIssues', 'identify', 'search', 'fetchById',
-  'refreshById', 'propose', 'mergeOverrides', 'rebuild', 'cancel', 'resetCancel',
+  'refreshById', 'propose', 'mergeOverrides', 'rebuild',
 ]
 
 test('media types: every entry describes its path roles, innermost last', () => {

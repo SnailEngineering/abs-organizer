@@ -239,9 +239,6 @@ const music = {
     const proposedRelativePath = path.relative(root, proposal.proposedPath)
     return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, music) }
   },
-
-  cancel: musicbrainz.cancel,
-  resetCancel: musicbrainz.resetCancel,
 }
 
 module.exports = music

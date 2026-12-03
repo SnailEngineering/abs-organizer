@@ -101,7 +101,12 @@ export default function App() {
     setView('scanning')
     try {
       await window.electron.setActiveLibrary(card.id)
-      openScan(await window.electron.scanLibrary(card.id))
+      // Cancelled before anything was stored leaves the scan the library
+      // already had — or, for a first scan, none, and then there is nothing
+      // to open.
+      const current = await window.electron.scanLibrary(card.id)
+      if (current) openScan(current)
+      else await goHome()
     } catch (err) {
       setError(err.message)
       await goHome()

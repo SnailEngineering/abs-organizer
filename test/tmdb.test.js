@@ -160,14 +160,6 @@ test('tmdb: a folder whose name leaves no title is not searched for nothing', as
   assert.equal(res.error, null)
 })
 
-test('tmdb: a cancelled scan stops asking', async () => {
-  tmdb.cancel()
-  const res = await tmdb.fetchMetadata(item({ folderName: 'Inception (2010)' }), fakeCache(), { tmdbApiKey: 'k' })
-  tmdb.resetCancel()
-  assert.equal(res.metadata, null)
-  assert.equal(res.error, null)
-})
-
 // --- the proposal ---------------------------------------------------------
 
 const pattern = id => TEMPLATES.find(t => t.id === id).pattern

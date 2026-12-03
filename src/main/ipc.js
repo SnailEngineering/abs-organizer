@@ -460,8 +460,6 @@ function registerHandlers(windowFor, db) {
     const options = library.options ?? {}
     const carriedOver = carryOverFrom(library.id)
 
-    type.resetCancel()
-
     // Registered before the walk, not after it. Two things read this map: the
     // home screen's "scanning" pill, and cancellation. Both were blind to
     // everything before enrichment — which for three media types is a moment,
@@ -470,6 +468,17 @@ function registerHandlers(windowFor, db) {
     const placeholder = { libraryId: library.id, scanId: null, cancelled: false, pending: [], stats: () => ({}) }
     enrichments.set(library.id, placeholder)
     const cancelled = () => placeholder.cancelled || enrichments.get(library.id) !== placeholder
+
+    // Cancelled before anything was stored: nothing is stored. A scan cut off
+    // mid-walk or mid tag-read holds part of the library, and storing it would
+    // tell every filter, count and preflight check that the rest had gone —
+    // while every item it did reach would be looked up by nobody and read as
+    // "no match". The library is left on the scan it had.
+    const abandon = () => {
+      if (enrichments.get(library.id) === placeholder) enrichments.delete(library.id)
+      const kept = session.describeScan(db, library.id)
+      return kept ? { ...kept, cancelled: true } : null
+    }
 
     const progress = (phase, message, value) =>
       send('scan:progress', { libraryId: library.id, phase, message, progress: value })
@@ -487,7 +496,9 @@ function registerHandlers(windowFor, db) {
       onProgress: ({ visited, found }) => {
         progress('scanning', `Walking library — ${found} ${noun(found)} in ${visited} folders…`, 0.05)
       },
+      isCancelled: cancelled,
     })
+    if (cancelled()) return abandon()
 
     // Classification is pattern-matching on a name and a depth for three of
     // the four types, and is over before it starts. For music it is the scan:
@@ -515,6 +526,7 @@ function registerHandlers(windowFor, db) {
           0.5 + 0.2 * (total ? done / total : 0))
       },
     })
+    if (cancelled()) return abandon()
     const reclassified = together ? everything.slice(folders.length) : rebuilt
 
     // What is outside the folder is copied across exactly as the last scan
@@ -634,8 +646,9 @@ function registerHandlers(windowFor, db) {
       run.cancelled = true
       flush(run)
     }
-    // The rate limiter and any request already in flight are process-wide.
-    mediaTypes.get(library?.mediaType)?.cancel?.()
+    // Nothing reaches into the provider: its rate limiter is shared by every
+    // library of that type, and a flag set there stopped all of them. Each run
+    // checks its own flag before its next lookup, and the one in flight lands.
     return true
   })
 

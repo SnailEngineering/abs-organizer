@@ -125,7 +125,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       it has already appended `planned` events to `moves.log` (`ipc.js:834`) before the first send
       throws. Fix: resolve the target window at call time (`BrowserWindow.fromWebContents(event.sender)`
       or a `currentWindow()` getter) and guard every send with `isDestroyed()`.
-- [ ] **[Reliability] "Cancel scan" during the walk or tag read does not cancel — it produces a
+- [x] **[Reliability] "Cancel scan" during the walk or tag read does not cancel — it produces a
       finished-looking scan where everything unresolved reads as "no match".** *Verified.* Cancel
       sets the placeholder run's flag and the provider's module-wide `_cancelled`
       (`ipc.js:617-627`), but `startScan` never checks `cancelled()` after `classifyAll`
@@ -137,7 +137,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       stored scan silently holds part of the library. Fix: check `cancelled()` after the walk and
       after `classifyAll`; on cancel, either discard the scan or store it `cancelled` with every
       unvisited item left `pending`.
-- [ ] **[Reliability] Cancelling one library's lookups silently ruins another library's of the
+- [x] **[Reliability] Cancelling one library's lookups silently ruins another library's of the
       same type.** The `_cancelled` flag is per provider module, not per run, so cancelling
       audiobook library A while audiobook library B is enriching turns the rest of B into
       unmatched, un-flagged items and marks B `done` — which contradicts the "another library's

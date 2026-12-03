@@ -181,9 +181,6 @@ const tv = {
     const proposedRelativePath = path.relative(root, proposal.proposedPath)
     return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, tv) }
   },
-
-  cancel: tmdbTv.cancel,
-  resetCancel: tmdbTv.resetCancel,
 }
 
 module.exports = tv

@@ -36,11 +36,6 @@ const MIN_AUTO_MATCH_SCORE = 0.62
 
 const throttle = rateLimiter(REQUEST_INTERVAL_MS)
 
-let _cancelled = false
-function cancel() { _cancelled = true }
-function resetCancel() { _cancelled = false }
-function isCancelled() { return _cancelled }
-
 const yearOf = date => (/^(\d{4})/.exec(date ?? '') ?? [])[1] ?? null
 
 function url(pathname, params = {}) {
@@ -265,8 +260,6 @@ function fromTags(item) {
 // tag-derived answer is: the file was read during the scan and nothing was
 // asked of anybody.
 async function fetchMetadata(item, cache = null, _options = {}) {
-  if (_cancelled) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
-
   // Stage one. A track that knows which album it is on, who it is by, which
   // number it is and what it is called needs nothing from a provider.
   if (tagsComplete(item.tags) && item.track != null) {
@@ -381,6 +374,5 @@ module.exports = {
   fetchMetadata, buildProposal, layoutValues, fromTags, fromRelease,
   normalizeRelease, creditName, scoreRelease, findRelease, releaseById, slugFor,
   lookupRelease, placeTrack, searchAlbums, fetchOneById, trackIdOf, coverFor, term,
-  cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE, REQUEST_INTERVAL_MS, COVER_BASE, BASE_URL,
 }

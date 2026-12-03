@@ -1380,3 +1380,116 @@ test('ipc: a window closed and reopened still gets progress, and the work does n
   assert.ok(second.sent.some(([channel]) => channel === 'metadata:done'))
   db.close()
 })
+
+// --- cancelling -----------------------------------------------------------
+
+function seededBookLibrary(db, name) {
+  const root = tempDir(name)
+  const book = path.join(root, 'Brandon Sanderson', 'Warbreaker [B003EZYDBO]')
+  fs.mkdirSync(book, { recursive: true })
+  fs.writeFileSync(path.join(book, '01.m4b'), '')
+  require('../src/main/db/repo/cache').forProvider(db, 'audnexus').setById('B003EZYDBO', {
+    metadata: {
+      asin: 'B003EZYDBO', title: 'Warbreaker', authors: ['Brandon Sanderson'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    },
+  })
+  return root
+}
+
+const until = async (check, tries = 200) => {
+  for (let i = 0; i < tries && !(await check()); i++) await new Promise(r => setTimeout(r, 10))
+  return check()
+}
+
+// A scan cancelled while it walks or reads tags holds part of the library.
+// Stored, it would tell every count the rest had gone and read every item it
+// did reach as "no match".
+test('ipc: a scan cancelled before it is stored leaves the library on the scan it had', async () => {
+  const { db, invoke } = harness()
+  const root = seededBookLibrary(db, 'cancel-mid')
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root, name: 'Books' })
+
+  const first = await invoke('library:scan', library.id)
+  await until(async () => (await invoke('scan:current', library.id))?.scan?.status === 'done')
+
+  const audiobooks = require('../src/main/media').get('audiobooks')
+  const classifyAll = audiobooks.classifyAll
+  audiobooks.classifyAll = async (...args) => {
+    await invoke('library:cancel', library.id)
+    return classifyAll(...args)
+  }
+  let cancelled
+  try {
+    cancelled = await invoke('library:scan', library.id)
+  } finally {
+    audiobooks.classifyAll = classifyAll
+  }
+
+  assert.equal(cancelled.cancelled, true)
+  assert.equal(cancelled.scanId, first.scanId, 'no new scan was stored')
+  const card = (await invoke('libraries:cards')).find(c => c.id === library.id)
+  assert.notEqual(card.state.id, 'scanning', 'nothing is left running')
+  db.close()
+})
+
+test('ipc: a first scan cancelled before it is stored has nothing to open', async () => {
+  const { db, invoke } = harness()
+  const root = seededBookLibrary(db, 'cancel-first')
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root, name: 'Books' })
+
+  const audiobooks = require('../src/main/media').get('audiobooks')
+  const classifyAll = audiobooks.classifyAll
+  audiobooks.classifyAll = async (...args) => {
+    await invoke('library:cancel', library.id)
+    return classifyAll(...args)
+  }
+  try {
+    assert.equal(await invoke('library:scan', library.id), null)
+  } finally {
+    audiobooks.classifyAll = classifyAll
+  }
+  assert.equal(await invoke('scan:current', library.id), null)
+  db.close()
+})
+
+// The cancel flag used to live in the provider, shared by every library of
+// that type: stopping one turned the rest of another into silent misses.
+test('ipc: cancelling one library leaves another library of the same type alone', async () => {
+  const { db, invoke, win } = harness()
+  const a = (await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: seededBookLibrary(db, 'cancel-a'), name: 'A' })).library
+  const rootB = seededBookLibrary(db, 'cancel-b')
+  // A second book, so B has a lookup still to make after A is cancelled —
+  // the first is under way before the scan even returns.
+  const second = path.join(rootB, 'Brandon Sanderson', 'Elantris [B002UZN3YW]')
+  fs.mkdirSync(second, { recursive: true })
+  fs.writeFileSync(path.join(second, '01.m4b'), '')
+  require('../src/main/db/repo/cache').forProvider(db, 'audnexus').setById('B002UZN3YW', {
+    metadata: {
+      asin: 'B002UZN3YW', title: 'Elantris', authors: ['Brandon Sanderson'],
+      seriesName: null, seriesPosition: null, coverUrl: null,
+    },
+  })
+  const b = (await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: rootB, name: 'B' })).library
+
+  // B's lookups are held until A has been cancelled, so they are made after
+  // it rather than racing it.
+  const audiobooks = require('../src/main/media').get('audiobooks')
+  const identify = audiobooks.identify
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  audiobooks.identify = async (...args) => { await gate; return identify(...args) }
+  let scanId
+  try {
+    ({ scanId } = await invoke('library:scan', b.id))
+    await invoke('library:cancel', a.id)
+    release()
+
+    assert.ok(await until(() => win.sent.some(([c, d]) => c === 'metadata:done' && d.libraryId === b.id)))
+  } finally {
+    audiobooks.identify = identify
+  }
+  const titles = (await invoke('items:page', scanId, { filter: 'all' })).items.map(i => i.metadata?.title).sort()
+  assert.deepEqual(titles, ['Elantris', 'Warbreaker'], 'B still identified both its books')
+  db.close()
+})

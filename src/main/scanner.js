@@ -42,7 +42,11 @@ function makeItem(rootPath, dirPath, fields = {}) {
 // scan. It is relative to the root, and everything found is still described
 // relative to the root at its true depth, so a folder walked on its own is
 // indistinguishable from the same folder reached by walking from the top.
-async function scan(libraryPath, { detectItem, filesIn, options = {}, onProgress, startAt = null } = {}) {
+//
+// `isCancelled` stops the walk between folders. What it found so far is
+// returned, and is only part of the library — the caller must not store it as
+// if it were the whole.
+async function scan(libraryPath, { detectItem, filesIn, options = {}, onProgress, isCancelled, startAt = null } = {}) {
   if (typeof detectItem !== 'function') {
     throw new Error('scan needs the media type\'s detectItem')
   }
@@ -58,6 +62,7 @@ async function scan(libraryPath, { detectItem, filesIn, options = {}, onProgress
     skipped.push({ path: dirPath, relativePath: path.relative(libraryPath, dirPath), reason })
 
   while (stack.length > 0) {
+    if (isCancelled?.()) break
     const { dirPath, depth } = stack.pop()
     const entries = await readDir(dirPath)
 

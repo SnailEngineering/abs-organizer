@@ -225,11 +225,6 @@ const audiobooks = {
     const proposedRelativePath = path.relative(root, proposal.proposedPath)
     return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, audiobooks) }
   },
-
-  // Lookups are rate-limited process-wide, so cancelling reaches into the
-  // provider rather than just dropping results on the floor.
-  cancel: audnexus.cancel,
-  resetCancel: audnexus.resetCancel,
 }
 
 module.exports = audiobooks

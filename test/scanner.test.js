@@ -171,3 +171,17 @@ test('scan: startAt walks one folder and describes it relative to the root', asy
   assert.deepEqual(part.items, whole.items.filter(i => i.relativePath.startsWith('A' + path.sep)),
     'the same items, at the same depth, as walking from the top finds')
 })
+
+test('scan: isCancelled stops the walk between folders', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-scan-cancel-'))
+  for (const name of ['A', 'B', 'C']) {
+    fs.mkdirSync(path.join(root, name, 'Book'), { recursive: true })
+    fs.writeFileSync(path.join(root, name, 'Book', '01.m4b'), '')
+  }
+  let asked = 0
+  const { items } = await scan(root, {
+    detectItem: ({ entries }) => (entries.some(e => e.isFile()) ? { kind: 'item', fields: {} } : null),
+    isCancelled: () => ++asked > 2,
+  })
+  assert.ok(items.length < 3, 'a cancelled walk does not reach every folder')
+})

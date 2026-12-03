@@ -14,11 +14,6 @@ const MIN_AUTO_MATCH_SCORE = 0.6
 
 const throttle = rateLimiter(REQUEST_INTERVAL_MS)
 
-let _cancelled = false
-function cancel() { _cancelled = true }
-function resetCancel() { _cancelled = false }
-function isCancelled() { return _cancelled }
-
 const NO_KEY = 'no TMDB API key configured'
 
 function url(pathname, apiKey, params = {}) {
@@ -210,8 +205,6 @@ function normalize(show, placed, episode, item) {
 
 // Returns { metadata, error, fromCache, matchScore }.
 async function fetchMetadata(item, cache = null, { tmdbApiKey } = {}) {
-  if (_cancelled) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
-
   // The show comes from the folder rather than the file: a scene release
   // abbreviates the name ("Star.Trek.SNW") where the folder spells it out.
   const name = item.show || item.showFromName
@@ -307,6 +300,5 @@ module.exports = {
   fetchMetadata, buildProposal, layoutValues, episodeRange,
   normalizeShow, normalizeEpisodes, findShow, seasonEpisodes, fromAbsolute,
   scoreShow, searchTitleMulti, fetchOneById,
-  cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE, IMAGE_BASE, NO_KEY,
 }

@@ -180,9 +180,6 @@ const movies = {
     const proposedRelativePath = path.relative(root, proposal.proposedPath)
     return { proposal, proposedRelativePath, diff: diffLocation(item.relativePath, proposedRelativePath, movies) }
   },
-
-  cancel: tmdb.cancel,
-  resetCancel: tmdb.resetCancel,
 }
 
 module.exports = movies

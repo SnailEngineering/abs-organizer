@@ -18,12 +18,6 @@ const MIN_AUTO_MATCH_SCORE = 0.5
 
 const throttle = rateLimiter(1000)
 
-let _cancelled = false
-
-function cancel() { _cancelled = true }
-function resetCancel() { _cancelled = false }
-function isCancelled() { return _cancelled }
-
 // Audnexus answers 404 for both "no such book" and "this ASIN is not sold in
 // the configured region" — the latter is common and actionable, so the reason
 // is carried through instead of being flattened into a bare miss.
@@ -93,8 +87,6 @@ async function searchBestMatch(title, author, region) {
 // failure. `cache` is optional; when provided it both reads (skipping network
 // calls) and writes (storing hits and confirmed-not-found results).
 async function fetchMetadata(folder, cache = null, { region = 'us' } = {}) {
-  if (_cancelled) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
-
   if (folder.asin) {
     const cached = cache?.getById(folder.asin)
     if (cached?.metadata) {
@@ -270,6 +262,5 @@ module.exports = {
   fetchMetadata, buildProposal, fetchByAsin, normalize, cleanTitle,
   searchTitleMulti, fetchOneByAsin, searchBestMatch, positionValue,
   shortTitle, acceptableTitles, layoutValues,
-  cancel, resetCancel, isCancelled,
   MIN_AUTO_MATCH_SCORE,
 }
