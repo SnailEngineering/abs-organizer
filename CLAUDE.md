@@ -13,7 +13,7 @@ deliberately and the phase order carries real dependencies.
 ## Stack
 
 - **Electron 44 + Node.js** — cross-platform desktop app (Mac/Windows/Linux). Electron 44 ships
-  Node 24.18.1, which has `node:sqlite` with FTS5 and json1 built in — no native modules, so
+  Node 24.23.0, which has `node:sqlite` with FTS5 and json1 built in — no native modules, so
   `git clone && npm install && npm start` is all it takes
 - **Frontend**: React (in the renderer process)
 - **Tags**: `music-metadata` (pure JS, ESM-only — the CJS main process pulls it in with a dynamic

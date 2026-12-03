@@ -18,7 +18,7 @@ choices and the facts a change is most likely to undo without noticing.
 | Name | **Snail Wrangler** | `package.json` name/productName/appId, CLAUDE.md, README, userData dir migration |
 | Tagline | "A calmer home lab starts here" (from the mock) | Home screen copy |
 | Storage | **SQLite** via Node's built-in `node:sqlite` | Requires Electron ≥ 40; no native modules |
-| Electron | **33 → 44** (Node 24.18.1) | Verified: `node:sqlite` present, FTS5 + json1 compiled in |
+| Electron | **33 → 44** (44.12, Node 24.23.0) | Verified: `node:sqlite` present, FTS5 + json1 compiled in |
 | Renaming files | **Yes, per media type** — TV and Music need it; the mocks already show it | Becomes a declared capability, not a global rule |
 | Movies/TV target layout | One organizer, Plex/Jellyfin conventions, selectable per library | Needs the path-template engine |
 | Second media type | **Movies** (folder-per-movie) — keeps the folder-only invariant while the plugin seam is proven | Flat-file movies wait for Phase 7 |
@@ -26,7 +26,7 @@ choices and the facts a change is most likely to undo without noticing.
 
 ### Verified facts (don't re-litigate these)
 
-- Electron 44 ships Node 24.18.1 and `require('node:sqlite')` works inside it — probed directly.
+- Electron 44.12 ships Node 24.23.0 and `require('node:sqlite')` works inside it — probed directly.
 - `json_extract` and FTS5 are both compiled into that build.
 - No native module, no `electron-rebuild`, no prebuilt download step. `git clone && npm install
   && npm start` stays true, which was a hard requirement.
@@ -160,13 +160,19 @@ packaging are folded into Phase 10 instead of being listed twice.
       preflight and the executor already use `sameEntry`. Fixing capitalisation is the commonest
       thing this tool does, so it is the commonest thing to want to undo. Fix: the same
       `existsSync && !sameEntry` test, plus a test beside the executor's.
-- [ ] **[Security/Release] Ship on patched dependencies.** The lockfile pins Electron **44.0.0**,
+- [x] **[Security/Release] Ship on patched dependencies.** The lockfile pins Electron **44.0.0**,
       which has a high advisory (compromised eMudhra intermediates, fixed in 44.9.1) and several
       moderate ones; 44.12 is current. `music-metadata` 11.15.0 has four DoS advisories (memory
       exhaustion and a parser loop, fixed in 11.16.0) — and it parses every file in a music
       library, in the main process. `npm audit` also flags vite 6.4.3 (dev server) and
       `concurrently`'s `shell-quote`, which only matter to developers but are one `npm audit fix`
       away. Fix: bump all of them and re-run the suite before the first signed build.
+      *(Done within each major: Electron 44.12.0 (Node 24.23.0, `node:sqlite` with FTS5 and json1
+      re-probed), music-metadata 11.16.1 (its dynamic `import()` re-checked inside Electron), vite
+      6.4.6, concurrently 9.2.5, plus `npm audit fix`. Seven advisories remain, all in `minimatch`
+      and `tar` under `electron-builder`; they are build-time only and clearing them needs
+      `npm audit fix --force`, which changes electron-builder's major. Revisit with Phase 10's dist
+      work.)*
 
 ### Should fix
 
@@ -297,7 +303,12 @@ packaging are folded into Phase 10 instead of being listed twice.
         to 5174 while `wait-on` keeps waiting on 5173 — or worse, connects to whatever is there
   - [ ] `engines` says `node >= 22`, but `node:sqlite` is only unflagged from 22.13, so `npm test`
         fails on an older 22. Say `>=22.13` (or `>=24`, which is what Electron runs)
-- [ ] Bump Electron and `music-metadata` first (see the review above) — signing a build on 44.0.0
+  - [ ] npm's install-script approvals can skip Electron's own `install.js`, which is what
+        downloads the binary. Bumping Electron here left `node_modules/electron/dist` missing and
+        `npm start` broken until `node node_modules/electron/install.js` was run by hand, with no
+        error from `npm install`. A fresh clone hitting the same thing fails at the first step.
+        Either document the approval or check for the binary in `prestart` and say what to run
+- [x] Bump Electron and `music-metadata` first (see the review above) — signing a build on 44.0.0
       bakes the advisories in
 - [ ] **macOS signing and notarization.** Nothing in `build` configures it yet. Add an explicit
       `build/entitlements.mac.plist` (Electron needs `allow-jit` and

@@ -17,16 +17,16 @@
     "dist:dir": "npm run build && electron-builder --dir"
   },
   "dependencies": {
-    "music-metadata": "^11.15.0",
+    "music-metadata": "^11.16.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
-    "concurrently": "^9.1.2",
-    "electron": "^44.0.0",
+    "concurrently": "^9.2.5",
+    "electron": "^44.12.0",
     "electron-builder": "^26.15.3",
-    "vite": "^6.3.5",
+    "vite": "^6.4.6",
     "wait-on": "^8.0.1"
   },
   "author": "Snail",
