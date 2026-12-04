@@ -346,7 +346,13 @@ function registerHandlers(windowFor, db) {
       if (lookupError) apiErrors++
       if (stale && enriched.metadata?.asin) staleIds.add(enriched.metadata.asin)
 
-      run.pending.push(session.toRecord(enriched, { matchScore, type }))
+      const record = session.toRecord(enriched, { matchScore, type })
+      // Approved last scan for a different proposal than this one: the user
+      // never saw where this would go, so it is not approved any more.
+      if (run.approvedBefore?.has(record.relPath) && run.approvedBefore.get(record.relPath) !== record.proposedRelPath) {
+        record.approved = false
+      }
+      run.pending.push(record)
       if (run.pending.length >= WRITE_BATCH) flush(run)
 
       send('metadata:item', { libraryId, scanId, item: enriched, done, total: items.length })
@@ -595,8 +601,8 @@ function registerHandlers(windowFor, db) {
         scansRepo.addSkipped(db, id, scansRepo.listSkipped(db, previous.id).filter(s => !inScope(s.relativePath)))
       }
       // A selection made over a long review survives the rescan that follows
-      // it. Preflight re-checks every proposal at execute time, so a carried
-      // approval can never move something the user did not confirm.
+      // it — for as long as each proposal stays the one that was approved.
+      // Enrichment revokes any whose proposal comes out different.
       if (previous) itemsRepo.carryApprovals(db, previous.id, id)
       return id
     })
@@ -611,6 +617,9 @@ function registerHandlers(windowFor, db) {
       // underneath a run without a rescan, and a thousand books would
       // otherwise look it up a thousand times.
       pattern: mediaTypes.patternFor(type, library.layout),
+      // What each carried approval was for, so one whose proposal changes can
+      // be revoked as the new proposal lands.
+      approvedBefore: previous ? itemsRepo.approvedProposals(db, previous.id) : new Map(),
       cancelled: false, pending: [], stats: () => ({}),
     }
     enrichments.set(library.id, run)

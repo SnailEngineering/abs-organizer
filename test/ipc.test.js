@@ -1493,3 +1493,37 @@ test('ipc: cancelling one library leaves another library of the same type alone'
   assert.deepEqual(titles, ['Elantris', 'Warbreaker'], 'B still identified both its books')
   db.close()
 })
+
+// --- carried approvals ----------------------------------------------------
+
+// What was approved is a proposal, not a path. A rescan that proposes
+// somewhere else for the same folder must not move it there on an approval
+// given for somewhere different.
+test('ipc: a carried approval survives a rescan only while its proposal is unchanged', async () => {
+  const { db, invoke } = harness()
+  const { library, scanId } = await movieLibrary(invoke, db, {
+    tree: [
+      'Inception.2010.1080p.BluRay.x264-SPARKS/inception.mkv',
+      path.join('Action', 'The Matrix (1999)', 'matrix.mkv'),
+    ],
+  })
+  await invoke('items:approve-matching', scanId, { filter: 'all', mode: 'fixable' })
+  assert.equal((await invoke('items:approved', scanId)).length, 2)
+
+  const rescan = async () => {
+    const { scanId: next } = await invoke('library:scan', library.id)
+    await until(async () => (await invoke('items:page', next, { filter: 'all' })).items.every(m => !m.pending))
+    return next
+  }
+
+  const same = await rescan()
+  assert.equal((await invoke('items:approved', same)).length, 2, 'the same proposals keep their approval')
+
+  // Same folders, a layout that now puts the IMDb id in the name.
+  await invoke('libraries:update', library.id, { layout: 'plex-imdb' })
+  const moved = await rescan()
+  const items = (await invoke('items:page', moved, { filter: 'all' })).items
+  assert.ok(items.every(m => m.proposedRelativePath.includes('{imdb-')), 'the proposals did change')
+  assert.equal((await invoke('items:approved', moved)).length, 0, 'and nothing is approved for them')
+  db.close()
+})

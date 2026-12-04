@@ -100,6 +100,7 @@ function enrichMany(db, scanId, records) {
       WHERE scan_id = ? AND rel_path = ?
     `)
     const findId = db.prepare('SELECT id FROM item WHERE scan_id = ? AND rel_path = ?')
+    const revoke = db.prepare('UPDATE item SET approved = 0 WHERE scan_id = ? AND rel_path = ?')
     const clearIssues = db.prepare('DELETE FROM issue WHERE item_id = ?')
 
     let written = 0
@@ -111,6 +112,9 @@ function enrichMany(db, scanId, records) {
         bool(r.pending), bool(r.edited), nullable(r.lookupError),
         scanId, r.relPath
       )
+      // An approval carried from the last scan, for a proposal that has
+      // since changed: see carryApprovals.
+      if (r.approved === false) revoke.run(scanId, r.relPath)
       const found = findId.get(scanId, r.relPath)
       if (!found) continue
       clearIssues.run(found.id)
@@ -391,8 +395,19 @@ function spread(db, scanId, limit = 4) {
 
 // A rescan re-discovers the same folders, and losing the selection every time
 // made reviewing a large library in more than one sitting impossible. Carried
-// approvals are matched on rel_path; preflight still re-checks that the
-// proposal has not changed, so one can never execute something stale.
+// approvals are matched on rel_path — but what was approved is a proposal, not
+// a path, and the new scan's proposals do not exist yet when this runs. So the
+// caller keeps `approvedProposals` from the old scan, and as each new proposal
+// is written it revokes the approval of any that differs from the one the
+// user saw (`approved: false` on the record handed to enrichMany). Losing an
+// approval costs a click; keeping one for a proposal nobody looked at moves a
+// folder somewhere nobody chose.
+function approvedProposals(db, scanId) {
+  const rows = db.prepare('SELECT rel_path, proposed_rel_path FROM item WHERE scan_id = ? AND approved = 1')
+    .all(scanId)
+  return new Map(rows.map(r => [r.rel_path, r.proposed_rel_path ?? null]))
+}
+
 function carryApprovals(db, fromScanId, toScanId) {
   const info = db.prepare(`
     UPDATE item SET approved = 1
@@ -407,6 +422,6 @@ module.exports = {
   insertMany, enrichMany, listForScan, getByRelPath, listApproved,
   setApproved, applyEdit, relocate, countForScan,
   counts, page, actionCounts, approveMatching, setApprovedOne,
-  approvedCount, listApprovedItems, listForGrouping, spread, carryApprovals,
+  approvedCount, listApprovedItems, listForGrouping, spread, carryApprovals, approvedProposals,
   SAFE_CONFIDENCE,
 }

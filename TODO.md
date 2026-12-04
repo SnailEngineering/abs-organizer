@@ -182,13 +182,16 @@ packaging are folded into Phase 10 instead of being listed twice.
       screen shows "Looking up metadata — 0 of N" with a "Stop looking up" button that has no run
       to stop (`LibraryView.jsx:361-372`), and never offers "Finish the lookups". Fix: at startup,
       mark any `scanning`/`enriching` scan `cancelled`, which the existing notice already handles.
-- [ ] **[Reliability] Carried approvals are not re-checked against the proposal the user saw.**
+- [x] **[Reliability] Carried approvals are not re-checked against the proposal the user saw.**
       `carryApprovals` matches on `rel_path` alone (`src/main/db/repo/items.js:396-405`), and
       preflight's "proposal changed since scan" compares the database with itself — the renderer
       sends what `items:approved` just read. So approve, change the layout, rescan, and the new
       proposal is approved without being looked at. The confirm dialog does list the moves, but
       the comment at `ipc.js:572-574` promises more than the code does. Fix: carry an approval only
       where `proposed_rel_path` is unchanged (one more condition in the subquery).
+      *(Not in the subquery: the new scan has no proposals yet when approvals are carried. Each
+      approval is instead revoked as enrichment writes a proposal that differs from the one
+      approved.)*
 - [ ] **[Reliability] Execute and undo never yield the main thread.** Every rename is synchronous
       (`executor.js:142-245`, `history.js:119-147`) and `await executor.move()` resolves as a
       microtask, so a batch of hundreds of moves on a NAS holds the browser process for its whole
