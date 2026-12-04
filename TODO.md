@@ -238,12 +238,12 @@ packaging are folded into Phase 10 instead of being listed twice.
       Changing a root to one that already has a library of that type surfaces a raw
       "UNIQUE constraint failed" (`LibrarySettings.jsx:46`). Fix: unwrap once in the preload, and
       have `libraries:update` reuse `inspectRoot` and say "That folder is already X".
-- [ ] **[UX] What a scan skipped is counted but never shown.** The header says "12 folders skipped"
+- [x] **[UX] What a scan skipped is counted but never shown.** The header says "12 folders skipped"
       (`LibraryView.jsx:329`) and nothing lists them, though `describeScan` sends every path and
       reason. That list is where CLAUDE.md says loose films, unplaceable episodes, unreadable
       folders and over-deep nesting are "reported". Fix: make the count a link to a simple list,
       and say "folders and files", since many of them are files.
-- [ ] **[UX] Wording that still assumes folders or audiobooks.** The confirm dialog says "Move N
+- [x] **[UX] Wording that still assumes folders or audiobooks.** The confirm dialog says "Move N
       folders?" and "renames and relocates folders" for episodes and tracks
       (`ConfirmMoves.jsx:44,49,88`); the executing screen says "Moving folders…" (`App.jsx:277`);
       the search box says "Search title, author, path…" (`LibraryView.jsx:339`); the plan export's

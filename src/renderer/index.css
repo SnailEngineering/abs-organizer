@@ -880,3 +880,9 @@ progress::-webkit-progress-value { background: var(--primary); border-radius: 3p
   box-shadow: 0 8px 24px var(--shadow); font-size: 0.85rem; color: var(--text-muted);
 }
 .drop-overlay-card strong { color: var(--text); font-size: 1rem; }
+
+/* What a scan left out, listed under the header on request. */
+.skipped-list ul { margin: 0.5rem 0 0; padding: 0; list-style: none; max-height: 16rem; overflow: auto; }
+.skipped-list li { padding: 0.15rem 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.skipped-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.skipped-reason { color: var(--text-muted); }

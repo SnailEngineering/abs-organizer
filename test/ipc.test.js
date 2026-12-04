@@ -1563,3 +1563,23 @@ test('ipc: moving a root onto another library of the same type says so, in words
   assert.equal(kept.name, 'Renamed', 'an unchanged root is not re-checked')
   db.close()
 })
+
+// --- the plan export ------------------------------------------------------------
+
+test('ipc: a plan export has the type\'s own columns, not an audiobook\'s', async () => {
+  const { db, invoke } = harness()
+  const { scanId } = await movieLibrary(invoke, db, { tree: ['Inception.2010.1080p.BluRay.x264-SPARKS/inception.mkv'] })
+  const out = path.join(tempDir('export'), 'plan.csv')
+  const save = electronStub.dialog.showSaveDialog
+  electronStub.dialog.showSaveDialog = async () => ({ canceled: false, filePath: out })
+  try {
+    const result = await invoke('plan:export', { scanId, filter: 'all' })
+    assert.equal(result.saved, true)
+  } finally {
+    electronStub.dialog.showSaveDialog = save
+  }
+  const [, header, row] = fs.readFileSync(out, 'utf8').split('\n')
+  assert.equal(header, 'current_path,proposed_path,Title,Year,Edition,IMDb ID,TMDB ID,confidence,issues')
+  assert.match(row, /,Inception,2010,,tt1375666,27205,/)
+  db.close()
+})

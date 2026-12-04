@@ -41,6 +41,9 @@ export default function LibraryView({
   // A folder being dragged over the window. Counted rather than flagged:
   // dragenter and dragleave fire for every child the pointer crosses, and a
   // flag would flicker the overlay off at each one.
+  // What the walk left out — loose films, unplaceable episodes, unreadable or
+  // over-deep folders. Counted in the header; listed on request.
+  const [showSkipped, setShowSkipped] = useState(false)
   const [dragDepth, setDragDepth] = useState(0)
   const [dropError, setDropError] = useState(null)
   const searchRef = useRef(null)
@@ -326,7 +329,12 @@ export default function LibraryView({
             <div className="library-sub-stats">
               {issueCount > 0 ? `${issueCount} need attention · ` : 'Nothing needs attention · '}
               {actions.approved} selected
-              {skipped?.length > 0 && ` · ${skipped.length} folder${skipped.length !== 1 ? 's' : ''} skipped`}
+              {skipped?.length > 0 && <>
+                {' · '}
+                <button className="link-btn" onClick={() => setShowSkipped(s => !s)} aria-expanded={showSkipped}>
+                  {skipped.length.toLocaleString()} skipped
+                </button>
+              </>}
             </div>
           </div>
         </div>
@@ -336,7 +344,7 @@ export default function LibraryView({
             className="library-search"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Search title, author, path…  (/)"
+            placeholder={`Search ${type?.searchHint ?? 'title'}, path…  (/)`}
             spellCheck={false}
             aria-label="Search library"
           />
@@ -368,6 +376,25 @@ export default function LibraryView({
           <strong>{enrichProgress?.total ?? scanInfo?.discovered ?? 0}</strong>. You can review
           and fix what has already resolved while this finishes.
           <button className="link-btn" onClick={onStopEnriching}>Stop looking up</button>
+        </div>
+      )}
+
+      {showSkipped && skipped?.length > 0 && (
+        <div className="notice notice-info skipped-list">
+          <div className="skipped-head">
+            <span>
+              Left out of this scan: <strong>{skipped.length.toLocaleString()}</strong>{' '}
+              {skipped.length === 1 ? 'folder or file' : 'folders and files'}. Nothing here will be moved.
+            </span>
+            <button className="link-btn" onClick={() => setShowSkipped(false)}>Hide</button>
+          </div>
+          <ul>
+            {skipped.map(s => (
+              <li key={s.relativePath}>
+                <code>{s.relativePath}</code> <span className="skipped-reason">{s.reason}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

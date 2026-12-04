@@ -9,6 +9,7 @@ const { preflight } = require('./preflight')
 const history = require('./history')
 const { findDuplicates } = require('../shared/duplicates.mjs')
 const { backgroundFor } = require('../shared/theme.mjs')
+const { valueAt } = require('../shared/fields.mjs')
 const mediaTypes = require('./media')
 const templates = require('./templates')
 const cacheRepo = require('./db/repo/cache')
@@ -984,16 +985,16 @@ function registerHandlers(windowFor, db) {
       const s = v == null ? '' : String(v)
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
     }
+    // The metadata columns are the type's own edit fields — author, series
+    // and ASIN for a book; year, edition and IMDb id for a film — read the
+    // way the edit drawer reads them.
+    const fields = mediaTypes.get(library.mediaType)?.editFields ?? []
     const table = [
-      ['current_path', 'proposed_path', 'title', 'author', 'series', 'position', 'asin', 'confidence', 'issues'],
+      ['current_path', 'proposed_path', ...fields.map(f => f.label), 'confidence', 'issues'],
       ...rows.map(i => [
         i.relPath,
         i.proposedRelPath ?? '',
-        i.metadata?.title ?? '',
-        i.metadata?.authors?.[0] ?? '',
-        i.metadata?.seriesName ?? '',
-        i.metadata?.seriesPosition ?? '',
-        i.metadata?.asin ?? '',
+        ...fields.map(f => valueAt(i.metadata ?? {}, f.from ?? f.id) ?? ''),
         Math.round((i.confidence ?? 0) * 100) + '%',
         (i.issues ?? []).map(x => x.label).join('; '),
       ]),

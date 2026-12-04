@@ -15,6 +15,13 @@ const LOW_CONFIDENCE = 0.8
 // home card wants; this dialog talks about one at a time.
 const one = type => (type?.unit ?? 'Item').replace(/s$/i, '').toLowerCase()
 
+// What one operation moves: a folder for a book or a film, a file for an
+// episode or a track.
+const moving = (type, n) => {
+  const noun = type?.capabilities?.moves === 'file' ? 'file' : 'folder'
+  return `${n} ${noun}${n !== 1 ? 's' : ''}`
+}
+
 export default function ConfirmMoves({ items, type, onCancel, onConfirm }) {
   const ref = useRef(null)
 
@@ -41,12 +48,12 @@ export default function ConfirmMoves({ items, type, onCancel, onConfirm }) {
         onClick={e => e.stopPropagation()}
       >
         <div className="drawer-header">
-          <h3>Move {items.length} folder{items.length !== 1 ? 's' : ''}?</h3>
+          <h3>Move {moving(type, items.length)}?</h3>
           <button onClick={onCancel}>Close</button>
         </div>
 
         <p className="confirm-lead">
-          This renames and relocates folders in your library.{' '}
+          This renames and relocates {type?.capabilities?.moves === 'file' ? 'files' : 'folders'} in your library.{' '}
           {type?.capabilities?.renamesFiles === false &&
             <>Files inside each {one(type)} folder are never touched.{' '}</>}
           Every move is journaled to <code>moves.log</code> and can be reverted from
@@ -85,7 +92,7 @@ export default function ConfirmMoves({ items, type, onCancel, onConfirm }) {
         <div className="drawer-actions">
           <button onClick={onCancel}>Cancel</button>
           <button className="primary" onClick={onConfirm}>
-            Move {items.length} folder{items.length !== 1 ? 's' : ''}
+            Move {moving(type, items.length)}
           </button>
         </div>
       </div>

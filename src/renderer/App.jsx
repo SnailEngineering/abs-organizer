@@ -279,7 +279,7 @@ export default function App() {
             phase: 'executing',
             message: executeProgress
               ? `Moving ${executeProgress.current} of ${executeProgress.total}…`
-              : 'Moving folders…',
+              : `Moving ${(activeType?.unit ?? 'items').toLowerCase()}…`,
             progress: executeProgress
               ? executeProgress.current / executeProgress.total
               : 0,

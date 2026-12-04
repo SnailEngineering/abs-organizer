@@ -79,6 +79,8 @@ const movies = {
   // original.
   dupeFields: ['title', 'year'],
   searchFields: ['title', 'year', 'directors'],
+  // What the search box says it looks through, in the words of the card.
+  searchHint: 'title, year, director',
 
   capabilities: {
     // A movie library is mostly folders, but a film can also be a loose file

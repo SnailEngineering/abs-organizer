@@ -97,6 +97,8 @@ const music = {
   // record. Two pressings of one album genuinely are two things.
   dupeFields: ['albumArtist', 'album', 'disc', 'track'],
   searchFields: ['albumArtist', 'album', 'title', 'artist'],
+  // What the search box says it looks through, in the words of the card.
+  searchHint: 'artist, album, track',
 
   capabilities: {
     // A track is a file, and moving one renames it. Declared, and enforced in

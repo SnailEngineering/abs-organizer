@@ -108,6 +108,8 @@ const audiobooks = {
   // grouping, and which metadata a person would search their library by.
   dupeFields: ['authors.0', 'title'],
   searchFields: ['title', 'seriesName', 'authors'],
+  // What the search box says it looks through, in the words of the card.
+  searchHint: 'title, series, author',
 
   capabilities: {
     // What this type moves. Audiobooks move whole folders and never touch a

@@ -319,3 +319,9 @@ test('media types: the Audible region list is the type\'s, not the renderer\'s',
   assert.ok(region.options.every(o => o.value && o.label))
   assert.ok(region.options.some(o => o.value === 'us'))
 })
+
+test('media types: every ready type says what its search box looks through', () => {
+  for (const type of mediaTypes.list().filter(t => t.status === 'ready')) {
+    assert.equal(typeof type.searchHint, 'string', type.id)
+  }
+})

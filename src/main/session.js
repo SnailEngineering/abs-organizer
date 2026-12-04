@@ -117,7 +117,7 @@ function describeType(type) {
   if (!type) return null
   const {
     id, label, kind, service, status, unit, metric, icon, settings, roles, names,
-    capabilities, idLabel, idField, templates, tokens, card, editFields, searchWith, dupeFields,
+    capabilities, idLabel, idField, templates, tokens, card, editFields, searchWith, dupeFields, searchHint,
   } = type
   return {
     id, label, kind, service, status, unit, metric, icon, settings, idLabel, idField,
@@ -130,6 +130,7 @@ function describeType(type) {
     editFields: editFields ?? [],
     searchWith: searchWith ?? null,
     dupeFields: dupeFields ?? [],
+    searchHint: searchHint ?? null,
     // The layout presets this type offers and the tokens a hand-written
     // pattern may use, so the settings screen can offer both without knowing
     // that an audiobook has a series.

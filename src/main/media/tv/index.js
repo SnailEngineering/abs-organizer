@@ -68,6 +68,8 @@ const tv = {
   // they are the same number.
   dupeFields: ['showName', 'season', 'episode'],
   searchFields: ['showName', 'title', 'slug'],
+  // What the search box says it looks through, in the words of the card.
+  searchHint: 'show, episode title, S01E01',
 
   capabilities: {
     // An episode is a file, and moving one renames it. Declared, and enforced
