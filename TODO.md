@@ -219,7 +219,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       and rejects the whole `proposals:execute`, skipping the scan relocation and the DB mirror
       (`ipc.js:870-890`) for moves that did land. Fix: append per operation in undo, and catch
       journal failures in the executor and report them as the move's result.
-- [ ] **[Reliability] `sameEntry` trusts the inode alone.** It is the only thing standing between a
+- [x] **[Reliability] `sameEntry` trusts the inode alone.** It is the only thing standing between a
       rename and an existing file it would overwrite (POSIX `rename(2)` replaces a file silently),
       yet it answers "same" for any two paths with equal `ino`/`dev` (`src/main/preflight.js:45-53`)
       — hard links, and any filesystem that reports `ino` 0 (possible over SMB on Windows; not

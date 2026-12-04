@@ -358,3 +358,28 @@ test('preflight: fixing the capitalisation of a file is not a collision either',
   const out = filePreflight(approved, trusted, root)
   assert.equal(out[0].ok, true, out[0].reason)
 })
+
+// --- what sameEntry will not vouch for --------------------------------------
+
+const { sameEntry } = require('../src/main/preflight')
+
+test('sameEntry: two hard links share an inode and are still two names', () => {
+  // Moving one link onto the other would destroy a name; rename(2) does it
+  // without a word, so this must read as a collision.
+  const root = tmpRoot()
+  const a = path.join(root, 'Inception (2010).mkv')
+  const b = path.join(root, 'Inception.2010.mkv')
+  file(a)
+  fs.linkSync(a, b)
+  assert.equal(fs.statSync(a).ino, fs.statSync(b).ino)
+  assert.equal(sameEntry(a, b), false)
+})
+
+test('sameEntry: a case-only difference on one entry is the same entry', () => {
+  const root = tmpRoot()
+  const a = path.join(root, 'brandon sanderson')
+  mkdir(a)
+  const b = path.join(root, 'Brandon Sanderson')
+  // Where the volume is case-sensitive, b does not exist, and that is no.
+  assert.equal(sameEntry(a, b), fs.existsSync(b))
+})

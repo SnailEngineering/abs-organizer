@@ -42,10 +42,22 @@ function ancestorsWithin(to, libraryPath) {
 // directory, so a rename that only changes case would otherwise be rejected as
 // a collision with itself — and fixing capitalisation is exactly the kind of
 // tidying this tool is for.
+//
+// It is the only thing standing between a rename and something it would
+// overwrite — POSIX rename(2) replaces a file without a word — so it says
+// "same" only when it has to. The two paths must differ by nothing but case
+// (or Unicode normalisation, which macOS volumes also ignore): two hard links
+// share an inode and are still two names, and moving one onto the other
+// destroys a name. And an inode of 0 is no inode at all — some network
+// filesystems report it for everything — so it proves nothing.
+const fold = p => path.resolve(p).normalize('NFC').toLowerCase()
+
 function sameEntry(a, b) {
+  if (fold(a) !== fold(b)) return false
   try {
     const x = fs.lstatSync(a)
     const y = fs.lstatSync(b)
+    if (!x.ino || !y.ino) return false
     return x.ino === y.ino && x.dev === y.dev
   } catch {
     return false
