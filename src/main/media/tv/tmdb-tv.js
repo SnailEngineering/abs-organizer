@@ -64,7 +64,7 @@ async function findShow(name, apiKey, cache) {
 
   if (!apiKey) return { show: null, score: 0, error: NO_KEY }
   await throttle()
-  const res = await getJson(url('/search/tv', apiKey, { query: name, include_adult: 'false' }))
+  const res = await getJson(url('/search/tv', apiKey, { query: name, include_adult: 'false' }), { throttle })
   if (res.error) return { show: null, score: 0, error: res.error }
 
   const candidates = (res.data?.results ?? []).map(normalizeShow)
@@ -90,7 +90,7 @@ async function findShow(name, apiKey, cache) {
 async function fetchShow(showId, apiKey) {
   if (!apiKey || !showId) return null
   await throttle()
-  const res = await getJson(url(`/tv/${encodeURIComponent(showId)}`, apiKey))
+  const res = await getJson(url(`/tv/${encodeURIComponent(showId)}`, apiKey), { throttle })
   return res.data ? normalizeShow(res.data) : null
 }
 
@@ -118,7 +118,7 @@ async function seasonEpisodes(showId, season, apiKey, cache) {
 
   if (!apiKey) return null
   await throttle()
-  const res = await getJson(url(`/tv/${encodeURIComponent(showId)}/season/${season}`, apiKey))
+  const res = await getJson(url(`/tv/${encodeURIComponent(showId)}/season/${season}`, apiKey), { throttle })
   if (res.notFound) {
     cache?.setById(key, { metadata: null, notFound: true, reason: 'no such season' })
     return null
@@ -240,7 +240,7 @@ async function fetchMetadata(item, cache = null, { tmdbApiKey } = {}) {
 async function searchTitleMulti(title, _narrow, { tmdbApiKey } = {}) {
   if (!tmdbApiKey) return { results: [], error: NO_KEY }
   await throttle()
-  const res = await getJson(url('/search/tv', tmdbApiKey, { query: title, include_adult: 'false' }))
+  const res = await getJson(url('/search/tv', tmdbApiKey, { query: title, include_adult: 'false' }), { throttle })
   if (res.error) return { results: [], error: res.error }
   const results = (res.data?.results ?? [])
     .map(normalizeShow)

@@ -54,7 +54,7 @@ function normalize(movie) {
 async function fetchById(id, apiKey) {
   if (!apiKey) return { error: NO_KEY }
   await throttle()
-  const res = await getJson(url(`/movie/${encodeURIComponent(id)}`, apiKey, { append_to_response: 'credits' }))
+  const res = await getJson(url(`/movie/${encodeURIComponent(id)}`, apiKey, { append_to_response: 'credits' }), { throttle })
   if (res.notFound) return { notFound: true, reason: 'no such tmdb id' }
   return res
 }
@@ -64,7 +64,7 @@ async function search(title, year, apiKey) {
   await throttle()
   const params = { query: title, include_adult: 'false' }
   if (year) params.primary_release_year = year
-  const res = await getJson(url('/search/movie', apiKey, params))
+  const res = await getJson(url('/search/movie', apiKey, params), { throttle })
   if (res.error) return { results: [], error: res.error }
   return { results: (res.data?.results ?? []).map(normalize), error: null }
 }

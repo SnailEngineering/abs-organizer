@@ -106,7 +106,7 @@ async function lookupRelease(releaseId) {
   await throttle()
   const res = await getJson(url(`/release/${encodeURIComponent(releaseId)}`, {
     inc: 'recordings+artist-credits+release-groups',
-  }))
+  }), { throttle })
   if (res.notFound) return { release: null, error: null, notFound: true }
   if (res.error) return { release: null, error: res.error }
   return { release: normalizeRelease(res.data), error: null }
@@ -126,7 +126,7 @@ async function findRelease(album, albumArtist, cache) {
   const query = albumArtist
     ? `release:${term(album)} AND artist:${term(albumArtist)}`
     : `release:${term(album)}`
-  const res = await getJson(url('/release/', { query, limit: '5' }))
+  const res = await getJson(url('/release/', { query, limit: '5' }), { throttle })
   if (res.error) return { release: null, score: 0, error: res.error }
 
   const ranked = (res.data?.releases ?? [])
@@ -311,7 +311,7 @@ async function searchAlbums(album, artist) {
   if (!album) return { results: [], error: null }
   await throttle()
   const query = artist ? `release:${term(album)} AND artist:${term(artist)}` : `release:${term(album)}`
-  const res = await getJson(url('/release/', { query, limit: '10' }))
+  const res = await getJson(url('/release/', { query, limit: '10' }), { throttle })
   if (res.error) return { results: [], error: res.error }
 
   const results = (res.data?.releases ?? [])

@@ -12,13 +12,53 @@ const USER_AGENT = `snail-wrangler/${version} (+https://github.com/SnailEngineer
 // "the upstream has no record" apart from "we couldn't reach the upstream."
 // On a 404 the body is still parsed when possible and returned as `body`, so
 // callers can surface a specific reason (e.g. Audnexus REGION_UNAVAILABLE).
-function getJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES } = {}) {
+//
+// A 429 or 503 is the upstream saying "not now", not "no": it is tried once
+// more after the wait it asks for, rather than recorded as a failed lookup.
+//
+// `throttle` is the host's rate limiter, which the first request has already
+// waited on. The retry takes its turn in the same queue, so it cannot land
+// on top of another caller's request.
+async function getJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES, retries = 1, sleep = delay, throttle = null } = {}) {
+  let res = await getOnce(url, { timeoutMs, maxBytes })
+  for (let left = retries; res.retryAfterMs != null && left > 0; left--) {
+    await sleep(res.retryAfterMs)
+    await throttle?.()
+    res = await getOnce(url, { timeoutMs, maxBytes })
+  }
+  if (res.retryAfterMs != null) {
+    const { retryAfterMs, ...rest } = res
+    return rest
+  }
+  return res
+}
+
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+// How long a 429 or 503 asks to be left alone. `Retry-After` is seconds or an
+// HTTP date; anything missing or unreasonable falls back to a short pause, and
+// nothing waits longer than a minute — a lookup that has to wait longer than
+// that is better reported than left hanging.
+const DEFAULT_RETRY_MS = 2000
+const MAX_RETRY_MS = 60000
+function retryAfterMs(header, now = Date.now()) {
+  if (header == null || header === '') return DEFAULT_RETRY_MS
+  const seconds = Number(header)
+  let ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - now
+  if (!Number.isFinite(ms) || ms < 0) ms = DEFAULT_RETRY_MS
+  return Math.min(ms, MAX_RETRY_MS)
+}
+
+function getOnce(url, { timeoutMs, maxBytes }) {
   return new Promise(resolve => {
     const req = https.get(url, { headers: { 'User-Agent': USER_AGENT } }, res => {
       const status = res.statusCode
       if (status !== 200 && status !== 404) {
         res.resume()
-        resolve({ error: `HTTP ${status}` })
+        const busy = status === 429 || status === 503
+        resolve(busy
+          ? { error: `HTTP ${status}`, retryAfterMs: retryAfterMs(res.headers['retry-after']) }
+          : { error: `HTTP ${status}` })
         return
       }
 
@@ -60,15 +100,25 @@ function getJson(url, { timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_B
   })
 }
 
-// Simple per-host serial rate limiter. Returns a function to await before
-// each request against that host.
-function rateLimiter(minIntervalMs) {
-  let last = 0
-  return async function throttle() {
-    const wait = minIntervalMs - (Date.now() - last)
-    if (wait > 0) await new Promise(r => setTimeout(r, wait))
-    last = Date.now()
+// Per-host rate limiter. Returns a function to await before each request
+// against that host. Callers queue: each one waits for the one before it to
+// take its turn, then for the interval. Computing the wait from a shared
+// "last request" instead let callers arriving together all fire together —
+// an edit-drawer search during enrichment, or a stale refresh behind a new
+// scan — and for MusicBrainz, more than one a second is how a client gets
+// blocked.
+function rateLimiter(minIntervalMs, { now = Date.now, sleep = delay } = {}) {
+  let last = -Infinity
+  let queue = Promise.resolve()
+  return function throttle() {
+    const turn = queue.then(async () => {
+      const wait = minIntervalMs - (now() - last)
+      if (wait > 0) await sleep(wait)
+      last = now()
+    })
+    queue = turn.catch(() => {})
+    return turn
   }
 }
 
-module.exports = { getJson, rateLimiter }
+module.exports = { getJson, rateLimiter, retryAfterMs }

@@ -73,7 +73,7 @@ async function searchBooks(keywords, { author = null, region = 'us', limit = DEF
   })
 
   await throttle()
-  const res = await getJson(`https://${domainFor(region)}/1.0/catalog/products?${params}`)
+  const res = await getJson(`https://${domainFor(region)}/1.0/catalog/products?${params}`, { throttle })
 
   if (res.error) return { results: [], error: res.error }
   if (res.notFound) return { results: [], error: null }

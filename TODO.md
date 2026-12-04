@@ -198,7 +198,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       length: the window stops responding and the progress bar has nothing to paint with. Fix:
       `await new Promise(setImmediate)` between moves (or move to `fs.promises`), and give undo a
       progress event too.
-- [ ] **[Reliability] The rate limiter lets concurrent callers through together.** *Verified:* four
+- [x] **[Reliability] The rate limiter lets concurrent callers through together.** *Verified:* four
       simultaneous callers of `rateLimiter(1000)` fire at 1, 1001, 1001, 1001 ms
       (`src/main/http.js:65-72`) — each computes its wait from the same `last`. Concurrency happens:
       an edit-drawer search during enrichment, or `refreshStale` running behind a new scan. For

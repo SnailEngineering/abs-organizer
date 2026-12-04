@@ -30,7 +30,7 @@ function notFoundReason(body) {
 async function fetchByAsin(asin, region = 'us') {
   await throttle()
   const params = region && region !== 'us' ? `?region=${encodeURIComponent(region)}` : ''
-  const res = await getJson(`${BASE_URL}/books/${encodeURIComponent(asin)}${params}`)
+  const res = await getJson(`${BASE_URL}/books/${encodeURIComponent(asin)}${params}`, { throttle })
   if (res.notFound) return { notFound: true, reason: notFoundReason(res.body) }
   return res
 }
