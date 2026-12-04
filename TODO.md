@@ -192,7 +192,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       *(Not in the subquery: the new scan has no proposals yet when approvals are carried. Each
       approval is instead revoked as enrichment writes a proposal that differs from the one
       approved.)*
-- [ ] **[Reliability] Execute and undo never yield the main thread.** Every rename is synchronous
+- [x] **[Reliability] Execute and undo never yield the main thread.** Every rename is synchronous
       (`executor.js:142-245`, `history.js:119-147`) and `await executor.move()` resolves as a
       microtask, so a batch of hundreds of moves on a NAS holds the browser process for its whole
       length: the window stops responding and the progress bar has nothing to paint with. Fix:
@@ -209,7 +209,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       keyed on `enriched.metadata?.asin` (`ipc.js:330`), so a TMDB, TMDB TV or MusicBrainz entry
       past 90 days is served stale on every scan and `refreshById` — which all four types
       implement — is never called for it. Fix: key on `type.externalIdOf(enriched.metadata)`.
-- [ ] **[Reliability] The journal can lose a whole undo, and a failed append can abort a batch.**
+- [x] **[Reliability] The journal can lose a whole undo, and a failed append can abort a batch.**
       `executeUndo` writes every `undone` event once, at the end (`history.js:145`), so a crash
       or a dropped NAS mid-undo leaves reversed folders the log still calls `moved`. In the
       executor, a `record()` that throws inside a `catch` (`executor.js:166-168`) escapes `move()`

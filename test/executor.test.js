@@ -76,7 +76,7 @@ test('undo: a case-only rename can be put back', async () => {
 
   const [plan] = planUndo(root, batchId)
   assert.equal(plan.ok, true, plan.reason)
-  const [result] = executeUndo(root, batchId)
+  const [result] = await executeUndo(root, batchId)
   assert.equal(result.status, 'undone', result.reason)
   assert.deepEqual(fs.readdirSync(path.join(root, 'Author')), ['brandon sanderson'])
 })
@@ -182,7 +182,7 @@ test('history: undo puts the folder back and stops offering itself again', async
   const batchId = planBatch(root, [{ path: from, proposedPath: to }])
   await moveFolder({ path: from, proposedPath: to }, root, batchId)
 
-  const results = executeUndo(root, batchId)
+  const results = await executeUndo(root, batchId)
   assert.equal(results.length, 1)
   assert.equal(results[0].status, 'undone')
   assert.ok(fs.existsSync(path.join(from, 'a.m4b')), 'book should be back at its original path')
@@ -200,7 +200,7 @@ test('history: undo refuses when the original location is occupied', async () =>
 
   mkBook(root, path.join('Books', 'Wanderer'), ['squatter.m4b'])
 
-  const [result] = executeUndo(root, batchId)
+  const [result] = await executeUndo(root, batchId)
   assert.equal(result.ok, false)
   assert.match(result.reason, /occupied/)
   assert.ok(fs.existsSync(to), 'the moved folder must stay put when undo cannot run')
@@ -227,4 +227,66 @@ test('readRaw: every event is retained even after folding collapses them', async
 
   assert.equal(readRaw(root).length, 2, 'planned + moved')
   assert.equal(readLog(root).length, 1, 'folded to one current state')
+})
+
+// --- a journal that cannot be written --------------------------------------
+
+// moves.log replaced by a directory: every append fails, as it would on a
+// full disk or a dropped share.
+function breakJournal(root) {
+  fs.rmSync(moveLogPath(root), { force: true })
+  fs.mkdirSync(moveLogPath(root))
+}
+
+test('moveFolder: a move that landed but could not be journalled is reported as moved, with the warning', async () => {
+  const root = tmpLib()
+  const from = mkBook(root, path.join('Books', 'Wanderer'))
+  const to = path.join(root, 'An Author', 'Wanderer')
+  const batchId = planBatch(root, [{ path: from, proposedPath: to }])
+  breakJournal(root)
+
+  const result = await moveFolder({ path: from, proposedPath: to }, root, batchId)
+  assert.equal(result.status, 'moved', 'the folder did move, and saying otherwise would be wrong')
+  assert.match(result.journalError, /moves\.log could not be written/)
+  assert.ok(fs.existsSync(path.join(to, 'a.m4b')))
+})
+
+test('moveFolder: a failure that also cannot be journalled does not throw', async () => {
+  const root = tmpLib()
+  const from = mkBook(root, 'Source', ['from.m4b'])
+  const to = mkBook(root, path.join('Author', 'Target'), ['existing.m4b'])
+  const batchId = planBatch(root, [{ path: from, proposedPath: to }])
+  breakJournal(root)
+
+  const result = await moveFolder({ path: from, proposedPath: to }, root, batchId)
+  assert.equal(result.status, 'error')
+})
+
+test('undo: each operation is journalled as it lands, and a journal failure is reported, not thrown', async () => {
+  const root = tmpLib()
+  const a = mkBook(root, path.join('Books', 'A'))
+  const b = mkBook(root, path.join('Books', 'B'))
+  const proposals = [
+    { path: a, proposedPath: path.join(root, 'Author', 'A') },
+    { path: b, proposedPath: path.join(root, 'Author', 'B') },
+  ]
+  const batchId = planBatch(root, proposals)
+  for (const p of proposals) await moveFolder(p, root, batchId)
+
+  const seen = []
+  const results = await executeUndo(root, batchId, {
+    onProgress: p => {
+      seen.push(p.current)
+      // By the second operation, the first is already in the log.
+      if (p.current === 2) {
+        assert.equal(readLog(root).filter(e => e.batchId === batchId && e.status === 'undone').length, 1)
+        breakJournal(root)
+      }
+    },
+  })
+  assert.deepEqual(seen, [1, 2])
+  assert.deepEqual(results.map(r => r.status), ['undone', 'undone'])
+  assert.equal(results[0].journalError, undefined)
+  assert.match(results[1].journalError, /moves\.log could not be written/)
+  assert.ok(fs.existsSync(path.join(b, 'a.m4b')), 'the second folder was still put back')
 })

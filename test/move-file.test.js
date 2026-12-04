@@ -256,7 +256,7 @@ test('undo: a film and its companions go back together', async () => {
   const root = filmFixture()
   const { batchId } = await movedFilm(root)
 
-  const results = history.executeUndo(root, batchId)
+  const results = await history.executeUndo(root, batchId)
   assert.equal(results.length, 1, 'three renames, one operation to undo')
   assert.equal(results[0].status, 'undone')
 
@@ -283,7 +283,7 @@ test('undo: a film whose original name is taken again is not half-reversed', asy
   const { batchId } = await movedFilm(root)
   fs.writeFileSync(here(root, 'Inception.2010.srt'), 'something else moved in')
 
-  const [result] = history.executeUndo(root, batchId)
+  const [result] = await history.executeUndo(root, batchId)
   assert.equal(result.ok, false)
   assert.match(result.reason, /occupied/)
   assert.ok(fs.existsSync(here(root, 'Inception (2010)', 'Inception (2010).mkv')),
@@ -294,7 +294,7 @@ test('undo: every file of an operation is settled, not just the film', async () 
   // A subtitle still reading `moved` would offer to be undone again on its own.
   const root = filmFixture()
   const { batchId } = await movedFilm(root)
-  history.executeUndo(root, batchId)
+  await history.executeUndo(root, batchId)
 
   const stillMoved = executor.readLog(root).filter(e => e.batchId === batchId && e.status === 'moved')
   assert.deepEqual(stillMoved, [])
@@ -308,7 +308,7 @@ test('undo: a folder move is still one operation on its own', async () => {
   const batchId = executor.planBatch(root, [{ path: from, proposedPath: to }])
   await executor.moveFolder({ path: from, proposedPath: to }, root, batchId)
 
-  const [result] = history.executeUndo(root, batchId)
+  const [result] = await history.executeUndo(root, batchId)
   assert.equal(result.status, 'undone')
   assert.ok(fs.existsSync(here(root, 'Books', 'A Book', 'x.m4b')))
 })
@@ -322,7 +322,7 @@ test('undo: a batch recorded before groups existed still reverses', async () => 
       timestamp: '2026-01-01T00:00:00Z',
     }) + '\n')
 
-  const [result] = history.executeUndo(root, 'old')
+  const [result] = await history.executeUndo(root, 'old')
   assert.equal(result.status, 'undone')
   assert.ok(fs.existsSync(here(root, 'Old Name')))
 })

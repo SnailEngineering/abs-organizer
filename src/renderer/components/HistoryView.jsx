@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import ConfirmButton from './ConfirmButton'
+import useUndoProgress from './useUndoProgress'
 
 function formatTimestamp(iso) {
   if (!iso) return ''
@@ -13,6 +14,7 @@ export default function HistoryView({ libraryId, onBack }) {
   const [batches, setBatches] = useState(null)
   const [busy, setBusy] = useState(null) // batchId currently being undone
   const [result, setResult] = useState(null)
+  const undoProgress = useUndoProgress(busy)
 
   useEffect(() => { reload() }, [])
 
@@ -23,9 +25,15 @@ export default function HistoryView({ libraryId, onBack }) {
 
   async function handleUndo(batchId) {
     setBusy(batchId)
+    undoProgress.reset()
     const out = await window.electron.undoBatch(libraryId, batchId)
     setBusy(null)
-    setResult({ batchId, undone: out.filter(r => r.status === 'undone').length, total: out.length })
+    setResult({
+      batchId,
+      undone: out.filter(r => r.status === 'undone').length,
+      total: out.length,
+      unjournalled: out.filter(r => r.journalError).length,
+    })
     await reload()
   }
 
@@ -46,6 +54,9 @@ export default function HistoryView({ libraryId, onBack }) {
       {result && (
         <div className="undo-result">
           Reverted {result.undone} of {result.total} moves.
+          {result.unjournalled > 0 && (
+            <small> {result.unjournalled} could not be written to moves.log, so this list may still show them as moved.</small>
+          )}
         </div>
       )}
 
@@ -68,7 +79,7 @@ export default function HistoryView({ libraryId, onBack }) {
               <ConfirmButton
                 onConfirm={() => handleUndo(b.batchId)}
                 busy={busy === b.batchId}
-                busyLabel="Reverting…"
+                busyLabel={undoProgress.label}
                 confirmLabel={`Confirm revert of ${b.counts.moved}`}
               >
                 Undo {b.counts.moved} move{b.counts.moved !== 1 ? 's' : ''}

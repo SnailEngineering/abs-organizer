@@ -898,6 +898,10 @@ function registerHandlers(windowFor, db) {
         continue
       }
       results.push(await executor.move(asRecorded(proposal), libraryPath, batchId, type.capabilities ?? {}))
+      // Each rename is synchronous, so without this a batch of hundreds on a
+      // NAS holds the main process for its whole length — the window stops
+      // responding and the progress above never gets painted.
+      await new Promise(resolve => setImmediate(resolve))
     }
 
     // Walk the scan forward to match the disk: a moved book gets its new path
@@ -1010,11 +1014,14 @@ function registerHandlers(windowFor, db) {
     return library ? history.planUndo(library.rootPath, batchId) : []
   })
 
-  ipcMain.handle('history:undo', (_, libraryId, batchId) => {
+  ipcMain.handle('history:undo', async (_, libraryId, batchId) => {
     const library = session.libraryOr(db, libraryId)
     if (!library) return []
     const libraryPath = library.rootPath
-    const results = history.executeUndo(libraryPath, batchId)
+    const results = await history.executeUndo(libraryPath, batchId, {
+      onProgress: ({ current, total, entry }) =>
+        send('undo:progress', { libraryId: library.id, batchId, current, total, from: entry.to, to: entry.from }),
+    })
 
     // Walk the scan back to match the disk rather than discarding it. A rescan
     // of a large library is expensive, and throwing one away as the price of

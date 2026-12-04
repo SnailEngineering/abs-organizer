@@ -84,7 +84,11 @@ function planUndo(libraryPath, batchId) {
   })
 }
 
-function appendUndoneEntries(libraryPath, results) {
+// The events for one operation's reversal. Written as each operation lands,
+// not once at the end: a crash or a dropped NAS halfway through a long undo
+// would otherwise leave folders already put back that the log still calls
+// `moved`, and offers to undo again.
+function undoEvents(results) {
   const timestamp = new Date().toISOString()
   const events = []
   for (const r of results) {
@@ -119,37 +123,60 @@ function appendUndoneEntries(libraryPath, results) {
       })
     }
   }
-  appendEvents(libraryPath, events)
+  return events
 }
 
-function executeUndo(libraryPath, batchId) {
-  const plan = planUndo(libraryPath, batchId)
-  const results = plan.map(item => {
-    if (!item.ok) return item
+// The journal is the authoritative undo record, but failing to write to it
+// does not un-move what was just put back. It is reported on the result.
+function journal(libraryPath, result) {
+  try {
+    appendEvents(libraryPath, undoEvents([result]))
+    return result
+  } catch (err) {
+    return { ...result, journalError: `moves.log could not be written: ${err.message}` }
+  }
+}
 
-    const done = []
-    try {
-      for (const f of item.files) {
-        fs.mkdirSync(path.dirname(f.undoTo), { recursive: true })
-        fs.renameSync(f.undoFrom, f.undoTo)
-        done.push(f)
-      }
-    } catch (err) {
-      // The operation went back as a whole or not at all. Half-reversing a
-      // film's files leaves exactly the mess undo was asked to clear up.
-      for (const f of done.reverse()) {
-        try { fs.renameSync(f.undoTo, f.undoFrom) } catch { /* best effort */ }
-      }
-      return { ...item, ok: false, reason: err.message }
-    }
-    // Filing a loose film created a folder for it. Undoing that has to take
-    // the folder with it, or the library keeps an empty one the next scan has
-    // to report as holding nothing.
-    for (const f of done) pruneEmptyAncestors(path.dirname(f.undoFrom), libraryPath, 2)
-    return { ...item, status: 'undone' }
-  })
-  appendUndoneEntries(libraryPath, results)
+// Each operation is synchronous, but the batch is not: it yields between
+// operations so a few hundred renames on a NAS do not hold the main process —
+// and the window with it — for their whole length.
+const yieldToEventLoop = () => new Promise(resolve => setImmediate(resolve))
+
+async function executeUndo(libraryPath, batchId, { onProgress } = {}) {
+  const plan = planUndo(libraryPath, batchId)
+  const results = []
+  for (let i = 0; i < plan.length; i++) {
+    onProgress?.({ current: i + 1, total: plan.length, entry: plan[i].entry })
+    results.push(journal(libraryPath, undoOne(plan[i], libraryPath)))
+    await yieldToEventLoop()
+  }
   return results
+}
+
+// Put one operation back, all of its files or none of them.
+function undoOne(item, libraryPath) {
+  if (!item.ok) return item
+
+  const done = []
+  try {
+    for (const f of item.files) {
+      fs.mkdirSync(path.dirname(f.undoTo), { recursive: true })
+      fs.renameSync(f.undoFrom, f.undoTo)
+      done.push(f)
+    }
+  } catch (err) {
+    // The operation went back as a whole or not at all. Half-reversing a
+    // film's files leaves exactly the mess undo was asked to clear up.
+    for (const f of done.reverse()) {
+      try { fs.renameSync(f.undoTo, f.undoFrom) } catch { /* best effort */ }
+    }
+    return { ...item, ok: false, reason: err.message }
+  }
+  // Filing a loose film created a folder for it. Undoing that has to take
+  // the folder with it, or the library keeps an empty one the next scan has
+  // to report as holding nothing.
+  for (const f of done) pruneEmptyAncestors(path.dirname(f.undoFrom), libraryPath, 2)
+  return { ...item, status: 'undone' }
 }
 
 module.exports = { listBatches, planUndo, executeUndo }

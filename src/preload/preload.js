@@ -86,4 +86,5 @@ contextBridge.exposeInMainWorld('electron', {
   onMetadataItem: on('metadata:item'),
   onMetadataDone: on('metadata:done'),
   onExecuteProgress: on('execute:progress'),
+  onUndoProgress: on('undo:progress'),
 })

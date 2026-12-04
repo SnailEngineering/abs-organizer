@@ -134,10 +134,29 @@ function planBatch(libraryPath, proposals) {
   return batchId
 }
 
+// Appending to moves.log can fail — the NAS dropped, the disk filled — and
+// it must never turn a move that landed into an exception that escapes the
+// batch. The caller then skipped relocating the scan and mirroring the batch
+// for moves that really happened, which is the database disagreeing with the
+// disk. So the failure is returned, and becomes part of that move's result.
 function record(libraryPath, batchId, entry) {
-  if (!libraryPath || !batchId) return
-  appendEvents(libraryPath, [{ ...entry, batchId, timestamp: new Date().toISOString() }])
+  if (!libraryPath || !batchId) return null
+  return tryAppend(libraryPath, [{ ...entry, batchId, timestamp: new Date().toISOString() }])
 }
+
+function tryAppend(libraryPath, events) {
+  try {
+    appendEvents(libraryPath, events)
+    return null
+  } catch (err) {
+    return `moves.log could not be written: ${err.message}`
+  }
+}
+
+// A move that happened but could not be journalled still happened. It is
+// reported as moved, with a warning: undo cannot see it, and the user needs
+// to know that rather than find out when they look for it.
+const withJournal = (result, journalError) => (journalError ? { ...result, journalError } : result)
 
 async function moveFolder(proposal, libraryPath, batchId) {
   const { path: from, proposedPath: to } = proposal
@@ -159,14 +178,16 @@ async function moveFolder(proposal, libraryPath, batchId) {
     }
 
     fs.renameSync(from, to)
-    pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
-
-    record(libraryPath, batchId, { event: 'moved', from, to, kind: 'folder' })
-    return { from, to, status: 'moved', timestamp: new Date().toISOString() }
   } catch (err) {
     record(libraryPath, batchId, { event: 'failed', from, to, kind: 'folder', reason: err.message })
     return { from, to, status: 'error', reason: err.message }
   }
+
+  // Outside the try: from here on the folder has moved, and nothing that
+  // goes wrong can make that a failure.
+  pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
+  const journalError = record(libraryPath, batchId, { event: 'moved', from, to, kind: 'folder' })
+  return withJournal({ from, to, status: 'moved', timestamp: new Date().toISOString() }, journalError)
 }
 
 // Tidy up the container folders an item just vacated. Bounded by the
@@ -236,12 +257,12 @@ async function moveFile(proposal, libraryPath, batchId, { renamesFiles = false }
   }
 
   const timestamp = new Date().toISOString()
-  appendEvents(libraryPath, done.reverse().map(move => ({
+  const journalError = tryAppend(libraryPath, done.reverse().map(move => ({
     event: 'moved', batchId, from: move.from, to: move.to, kind: 'file', group: from, timestamp,
   })))
   pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
 
-  return { from, to, status: 'moved', timestamp, files: moves }
+  return withJournal({ from, to, status: 'moved', timestamp, files: moves }, journalError)
 }
 
 // One entry point, so the caller does not choose which guard applies.
