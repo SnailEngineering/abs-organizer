@@ -176,7 +176,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 
 ### Should fix
 
-- [ ] **[Reliability] A scan interrupted by quitting shows a progress bar forever.** Quitting during
+- [x] **[Reliability] A scan interrupted by quitting shows a progress bar forever.** Quitting during
       a first scan's lookups — which take tens of minutes — leaves the scan row `enriching`.
       `scanSummary` reports that as `enriching: true` (`src/main/session.js:238`), so the review
       screen shows "Looking up metadata — 0 of N" with a "Stop looking up" button that has no run

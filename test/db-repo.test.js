@@ -503,3 +503,23 @@ test('scans: pruning one library leaves another library\'s history alone', () =>
   assert.equal(scans.listForLibrary(db, music.id).length, 4)
   db.close()
 })
+
+test('scans: a scan still running at startup was cut off, and is marked cancelled', () => {
+  const db = fresh()
+  // seed() leaves one scan of its own mid-lookup.
+  const { library, scanId: seeded } = seed(db)
+  const libraryId = library.id
+  const done = scans.start(db, libraryId, { startedAt: '2026-01-01T00:00:00.000Z' })
+  scans.update(db, done, { status: 'done', finishedAt: '2026-01-01T00:01:00.000Z' })
+  const walking = scans.start(db, libraryId, { startedAt: '2026-01-02T00:00:00.000Z' })
+  const lookingUp = scans.start(db, libraryId, { startedAt: '2026-01-03T00:00:00.000Z', status: 'enriching' })
+
+  assert.equal(scans.settleInterrupted(db, '2026-01-04T00:00:00.000Z'), 3)
+  assert.equal(scans.get(db, seeded).status, 'cancelled')
+  assert.equal(scans.get(db, done).status, 'done', 'a finished scan is left alone')
+  assert.equal(scans.get(db, walking).status, 'cancelled')
+  assert.equal(scans.get(db, lookingUp).status, 'cancelled')
+  assert.equal(scans.get(db, lookingUp).finishedAt, '2026-01-04T00:00:00.000Z')
+  assert.equal(scans.settleInterrupted(db), 0, 'and there is nothing left to settle')
+  db.close()
+})

@@ -2,6 +2,7 @@ const { app, BrowserWindow, nativeTheme, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
 const settingsRepo = require('./db/repo/settings')
+const scansRepo = require('./db/repo/scans')
 const { backgroundFor } = require('../shared/theme.mjs')
 const { migrateLegacyUserData } = require('./user-data-migration')
 const { open } = require('./db')
@@ -139,6 +140,11 @@ app.whenReady().then(async () => {
     // usable meanwhile — it just starts with an empty library.
     console.error('[import] failed, will retry next launch:', err.message)
   }
+
+  // Nothing is scanning yet, so a scan that says it is was cut off by the
+  // last run ending.
+  const interrupted = scansRepo.settleInterrupted(db)
+  if (interrupted) console.log(`[startup] ${interrupted} interrupted scan(s) marked cancelled`)
 
   applySecurityPolicy()
   const themeSetting = () => settingsRepo.get(db, 'theme', 'system')

@@ -95,7 +95,20 @@ function listSkipped(db, scanId) {
     .map(r => ({ relativePath: r.rel_path, reason: r.reason }))
 }
 
+// Run once at startup, before anything can be scanning. A scan still marked as
+// running then was running in a process that is gone — quit, crashed, or the
+// machine slept and never came back — and nothing will ever finish it. Left as
+// it is, the review screen shows a lookup progress bar that never moves and a
+// "Stop" button with nothing behind it. Marked cancelled, it reads as what it
+// is: a scan that stopped partway, whose lookups can be finished.
+function settleInterrupted(db, finishedAt = new Date().toISOString()) {
+  return db.prepare(`
+    UPDATE scan SET status = 'cancelled', finished_at = COALESCE(finished_at, ?)
+    WHERE status IN ('scanning', 'enriching')
+  `).run(finishedAt).changes
+}
+
 module.exports = {
   start, get, latest, listForLibrary, update, remove, removeForLibrary, prune,
-  addSkipped, listSkipped,
+  addSkipped, listSkipped, settleInterrupted,
 }
