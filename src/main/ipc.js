@@ -344,7 +344,10 @@ function registerHandlers(windowFor, db) {
       done++
       if (usedApi) apiCalls++
       if (lookupError) apiErrors++
-      if (stale && enriched.metadata?.asin) staleIds.add(enriched.metadata.asin)
+      // The provider's own id for what was served stale — an ASIN, a TMDB id.
+      // Keyed on the ASIN, this only ever refreshed audiobooks.
+      const staleId = stale ? type.externalIdOf(enriched.metadata) : null
+      if (staleId) staleIds.add(staleId)
 
       const record = session.toRecord(enriched, { matchScore, type })
       // Approved last scan for a different proposal than this one: the user

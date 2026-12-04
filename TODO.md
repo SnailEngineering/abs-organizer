@@ -205,10 +205,13 @@ packaging are folded into Phase 10 instead of being listed twice.
       MusicBrainz, exceeding one a second is how a client gets blocked. Fix: chain the throttle on a
       promise so callers queue, and retry once on 429/503 honouring `Retry-After` instead of
       recording "HTTP 503" as a lookup failure.
-- [ ] **[Reliability] Stale cache entries are only ever refreshed for audiobooks.** The stale set is
+- [x] **[Reliability] Stale cache entries are only ever refreshed for audiobooks.** The stale set is
       keyed on `enriched.metadata?.asin` (`ipc.js:330`), so a TMDB, TMDB TV or MusicBrainz entry
       past 90 days is served stale on every scan and `refreshById` — which all four types
       implement — is never called for it. Fix: key on `type.externalIdOf(enriched.metadata)`.
+      *(Done, which fixes movies. TV and music are a separate gap, added under Nice to have: they
+      never report a hit as stale at all, and their `externalIdOf` is an episode or track id while
+      `refreshById` takes a show or release id.)*
 - [x] **[Reliability] The journal can lose a whole undo, and a failed append can abort a batch.**
       `executeUndo` writes every `undone` event once, at the end (`history.js:145`), so a crash
       or a dropped NAS mid-undo leaves reversed folders the log still calls `moved`. In the
@@ -250,6 +253,11 @@ packaging are folded into Phase 10 instead of being listed twice.
 
 ### Nice to have
 
+- [ ] **[Reliability] TV and music cache entries never go stale.** `tmdb-tv.js` and
+      `musicbrainz.js` serve a cached hit without passing on its `stale` flag, so a show's or
+      record's metadata is never refreshed however old it is. Wiring it in needs the id that was
+      cached (show id, release id) rather than `externalIdOf`, which is the episode's or track's:
+      have `identify` return the id to refresh alongside `stale`.
 - [ ] **[UX/Reliability] Emptied folders survive a move when the OS has left junk in them.**
       `pruneEmptyAncestors` needs `readdirSync(dir).length === 0` (`executor.js:183`), so a folder
       holding only `.DS_Store`, `._*`, `Thumbs.db` or `desktop.ini` — routine on a NAS browsed from a

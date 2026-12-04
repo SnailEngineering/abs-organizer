@@ -1527,3 +1527,23 @@ test('ipc: a carried approval survives a rescan only while its proposal is uncha
   assert.equal((await invoke('items:approved', moved)).length, 0, 'and nothing is approved for them')
   db.close()
 })
+
+// --- stale cache entries ----------------------------------------------------
+
+test('ipc: a film served stale from the cache is refreshed behind the scan, as a book is', async () => {
+  const { db, invoke } = harness()
+  const movies = require('../src/main/media').get('movies')
+  const { identify, refreshById } = movies
+  const refreshed = []
+  movies.identify = async (...args) => ({ ...(await identify(...args)), stale: true })
+  movies.refreshById = async id => { refreshed.push(id); return true }
+  try {
+    await movieLibrary(invoke, db, { tree: ['Inception.2010.1080p.BluRay.x264-SPARKS/inception.mkv'] })
+    assert.ok(await until(() => refreshed.length > 0))
+    assert.deepEqual(refreshed, ['27205'], 'refreshed by its TMDB id')
+  } finally {
+    movies.identify = identify
+    movies.refreshById = refreshById
+  }
+  db.close()
+})
