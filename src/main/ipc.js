@@ -106,6 +106,21 @@ function registerHandlers(windowFor, db) {
   ipcMain.handle('libraries:ensure', (_, { rootPath, mediaType, options } = {}) =>
     session.ensureLibrary(db, rootPath, { mediaType, options }))
   ipcMain.handle('libraries:update', (_, libraryId, patch) => {
+    // A new root gets the same checks the add flow gives one, in words — not
+    // the database's "UNIQUE constraint failed" when the folder is already a
+    // library of this type.
+    if (patch?.rootPath !== undefined) {
+      const library = session.libraryOr(db, libraryId)
+      const rootPath = String(patch.rootPath ?? '').trim()
+      if (library && rootPath !== library.rootPath) {
+        const check = inspectRoot(rootPath, library.mediaType)
+        if (!check.ok) throw new Error(check.reason)
+        if (check.existing && check.existing.id !== library.id) {
+          throw new Error(`That folder is already the "${check.existing.name}" library.`)
+        }
+        patch = { ...patch, rootPath }
+      }
+    }
     // A layout reaches the database only once it is known to render. Saving a
     // pattern that throws would break every proposal on the next scan, with
     // nothing on screen to say why.

@@ -128,7 +128,7 @@ export default function App() {
     try {
       openScan(await window.electron.scanFolder(card.id, folder))
     } catch (err) {
-      setError(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+      setError(err.message)
       setView('library')
     } finally {
       setScanningId(null)

@@ -232,7 +232,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       *newer* build (`db/migrations/index.js:17`). Fix: `app.requestSingleInstanceLock()` and focus
       the existing window; wrap startup in `dialog.showErrorBox`; refuse a `user_version` above
       `MIGRATIONS.length`.
-- [ ] **[UX] Errors arrive wrapped in Electron's IPC prefix.** "Error invoking remote method
+- [x] **[UX] Errors arrive wrapped in Electron's IPC prefix.** "Error invoking remote method
       'library:scan': Error: …" is shown as-is on the home screen (`App.jsx:106`), after execute
       (`App.jsx:204`) and in library settings; only the partial scan strips it (`App.jsx:126`).
       Changing a root to one that already has a library of that type surfaces a raw

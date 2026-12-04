@@ -1547,3 +1547,19 @@ test('ipc: a film served stale from the cache is refreshed behind the scan, as a
   }
   db.close()
 })
+
+// --- moving a library's root --------------------------------------------------
+
+test('ipc: moving a root onto another library of the same type says so, in words', async () => {
+  const { db, invoke } = harness()
+  const one = tempDir('root-one')
+  const two = tempDir('root-two')
+  const { library: a } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: one, name: 'Upstairs' })
+  await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: two, name: 'Downstairs' })
+
+  await assert.rejects(invoke('libraries:update', a.id, { rootPath: two }), /already the "Downstairs" library/)
+  await assert.rejects(invoke('libraries:update', a.id, { rootPath: path.join(one, 'nope') }), /doesn't exist/)
+  const kept = await invoke('libraries:update', a.id, { rootPath: one, name: 'Renamed' })
+  assert.equal(kept.name, 'Renamed', 'an unchanged root is not re-checked')
+  db.close()
+})
