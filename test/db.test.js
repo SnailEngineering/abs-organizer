@@ -94,3 +94,12 @@ test('db: a nested transaction joins the outer one instead of failing', () => {
   assert.equal(db.prepare('SELECT count(*) AS n FROM app_setting').get().n, 2)
   db.close()
 })
+
+test('db: a database a newer build has migrated is refused, not written to', () => {
+  const file = tempDb()
+  const db = open(file)
+  db.exec(`PRAGMA user_version = ${MIGRATIONS.length + 1}`)
+  db.close()
+
+  assert.throws(() => open(file), err => err.code === 'SCHEMA_TOO_NEW' && /newer version/.test(err.message))
+})

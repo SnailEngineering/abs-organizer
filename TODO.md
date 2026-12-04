@@ -225,7 +225,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       — hard links, and any filesystem that reports `ino` 0 (possible over SMB on Windows; not
       verified). Fix: accept it only when the two paths differ by case alone, and treat `ino === 0`
       as unknown.
-- [ ] **[Reliability/Release] No single-instance lock, and no handling of a database that will not
+- [x] **[Reliability/Release] No single-instance lock, and no handling of a database that will not
       open.** Two instances share the database and can run two executes over one library.
       `open(dbPath)` throwing (corrupt file, full disk) rejects `whenReady` and leaves a Dock icon
       with no window (`index.js:115-125`). `migrate` also proceeds happily on a database from a

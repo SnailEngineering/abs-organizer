@@ -16,6 +16,17 @@ function version(db) {
 // rather than half-way through the next one.
 function migrate(db) {
   const from = version(db)
+  // A database a newer build has already moved on. This build does not know
+  // what those migrations changed, and writing to it on the old schema's
+  // assumptions would quietly damage what the newer build depends on.
+  if (from > MIGRATIONS.length) {
+    const err = new Error(
+      `This database was written by a newer version of Snail Wrangler (schema ${from}; this version knows ${MIGRATIONS.length}). ` +
+      'Open it with that version, or update this one.'
+    )
+    err.code = 'SCHEMA_TOO_NEW'
+    throw err
+  }
   for (let i = from; i < MIGRATIONS.length; i++) {
     transaction(db, () => {
       db.exec(MIGRATIONS[i])

@@ -23,7 +23,14 @@ function open(dbPath) {
   // everything here is re-derivable by rescanning.
   db.exec('PRAGMA synchronous = NORMAL')
 
-  migrate(db)
+  try {
+    migrate(db)
+  } catch (err) {
+    // Refused or failed part-way: let go of the file rather than hold a
+    // connection nobody will use.
+    db.close()
+    throw err
+  }
   return db
 }
 

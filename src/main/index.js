@@ -1,4 +1,4 @@
-const { app, BrowserWindow, nativeTheme, session, shell } = require('electron')
+const { app, BrowserWindow, dialog, nativeTheme, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
 const settingsRepo = require('./db/repo/settings')
@@ -116,7 +116,34 @@ function createWindow(background) {
 // it over IPC.
 let db = null
 
-app.whenReady().then(async () => {
+// One instance at a time. Two would share one database and could run two
+// executes over the same library at once, each preflighting against a disk
+// the other is changing. A second launch focuses the window already open.
+const primary = app.requestSingleInstanceLock()
+if (!primary) app.quit()
+
+let win = null
+app.on('second-instance', () => {
+  if (!win || win.isDestroyed()) return
+  if (win.isMinimized()) win.restore()
+  win.focus()
+})
+
+// Anything that stops startup — a corrupt database, a full disk, a database
+// from a newer build — would otherwise reject whenReady silently and leave a
+// Dock icon with no window. Say what happened, and quit.
+function startupFailed(err) {
+  console.error('[startup]', err)
+  const detail = err?.code === 'SCHEMA_TOO_NEW'
+    ? err.message
+    : `${err?.message ?? err}\n\nThe database is at ${path.join(app.getPath('userData'), 'snail-wrangler.db')}.`
+  dialog.showErrorBox('Snail Wrangler could not start', detail)
+  app.exit(1)
+}
+
+if (primary) app.whenReady().then(start).catch(startupFailed)
+
+async function start() {
   const userDataDir = app.getPath('userData')
 
   // Before anything reads settings or the cache: if this install used to be
@@ -153,7 +180,7 @@ app.whenReady().then(async () => {
   // The window is not for the life of the process: on macOS closing it leaves
   // the app running, and the Dock opens a new one. Everything that needs the
   // window asks for the current one rather than keeping the first.
-  let win = createWindow(background())
+  win = createWindow(background())
   const currentWindow = () => (win && !win.isDestroyed() ? win : null)
   registerHandlers(currentWindow, db)
 
@@ -166,7 +193,7 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) win = createWindow(background())
   })
-})
+}
 
 // Writes are committed as they happen, so there is nothing to flush on the way
 // out — just checkpoint the write-ahead log and let go of the file.
