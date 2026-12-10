@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import MediaIcon from './MediaIcon'
 import SettingsFields from './SettingsFields'
 
@@ -18,6 +18,39 @@ export default function AddLibrary({ types, onCancel, onAdded }) {
   const [options, setOptions] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const dialogRef = useRef(null)
+
+  // Nothing chosen yet is nothing to lose; past the first step a folder has
+  // been picked or typed, so only a deliberate Cancel or Escape ends the flow —
+  // never a click that lands a few pixels outside the dialog.
+  const dirty = step !== 'type'
+  const close = useCallback(() => { if (!busy) onCancel() }, [busy, onCancel])
+
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); return }
+      // Keep Tab inside the dialog: the screen behind it is inert while it is
+      // open, and focus wandering there would act on a page you cannot see.
+      if (e.key !== 'Tab') return
+      const focusable = [...(dialogRef.current?.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href]'
+      ) ?? [])]
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [close])
+
+  // Focus moves into the dialog on open and back to where it was on close.
+  useEffect(() => {
+    const before = document.activeElement
+    dialogRef.current?.querySelector('.type-tile:not([disabled]), button')?.focus()
+    return () => before?.focus?.()
+  }, [])
 
   function chooseType(next) {
     setType(next)
@@ -63,11 +96,18 @@ export default function AddLibrary({ types, onCancel, onAdded }) {
   const missing = (type?.settings ?? []).filter(f => f.credential && !String(options[f.id] ?? '').trim())
 
   return (
-    <div className="drawer-backdrop" onClick={onCancel}>
-      <div className="confirm-modal add-library" onClick={e => e.stopPropagation()}>
+    <div className="drawer-backdrop" onClick={dirty ? undefined : close}>
+      <div
+        className="confirm-modal add-library"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="add-library-title"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="drawer-header">
-          <h3>Add a library</h3>
-          <button className="link-btn" onClick={onCancel}>Cancel</button>
+          <h3 id="add-library-title">Add a library</h3>
+          <button className="link-btn" onClick={close} disabled={busy}>Cancel</button>
         </div>
 
         <ol className="step-trail">

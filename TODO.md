@@ -293,7 +293,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [ ] **[UX] History says how many, never what.** A batch row is counts only
       (`HistoryView.jsx:56-77`), and a partial undo says "Reverted 3 of 5" with no reasons. Fix:
       expandable rows with each move's from/to, and the undo failures listed.
-- [ ] **[UX] The add-library flow is not a proper dialog.** No `role="dialog"`, no Escape, and a
+- [x] **[UX] The add-library flow is not a proper dialog.** No `role="dialog"`, no Escape, and a
       stray click on the backdrop throws away the whole flow (`AddLibrary.jsx:66-67`).
 - [x] **[UX] Buttons that say where they don't go.** Summary's "Library config" and the review
       screen's back button ("Back to library config") both go to the home screen
