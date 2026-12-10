@@ -1559,6 +1559,32 @@ test('ipc: a film served stale from the cache is refreshed behind the scan, as a
   db.close()
 })
 
+test('ipc: a stale TV show is refreshed once for all its episodes, as the type names it', async () => {
+  const { db, invoke } = harness()
+  const tv = require('../src/main/media').get('tv')
+  const { identify, refreshById } = tv
+  const refreshed = []
+  tv.identify = async (...args) => {
+    const res = await identify(...args)
+    return { ...res, stale: true, refresh: [{ kind: 'show', name: 'The Bear', showId: '136315' }] }
+  }
+  tv.refreshById = async target => { refreshed.push(target); return true }
+  try {
+    await tvLibrary(invoke, db, { tree: [
+      'The Bear/Season 01/The Bear - S01E01.mkv',
+      'The Bear/Season 01/The Bear - S01E02.mkv',
+      'The Bear/Season 01/The Bear - S01E03.mkv',
+    ] })
+    assert.ok(await until(() => refreshed.length > 0))
+    await new Promise(r => setTimeout(r, 50))
+    assert.deepEqual(refreshed, [{ kind: 'show', name: 'The Bear', showId: '136315' }], 'once, and by the show, not an episode id')
+  } finally {
+    tv.identify = identify
+    tv.refreshById = refreshById
+  }
+  db.close()
+})
+
 // --- moving a library's root --------------------------------------------------
 
 test('ipc: moving a root onto another library of the same type says so, in words', async () => {

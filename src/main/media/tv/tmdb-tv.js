@@ -59,7 +59,9 @@ async function findShow(name, apiKey, cache) {
   if (!name) return { show: null, score: 0, error: null }
 
   const cached = cache?.getBySearch(name, null)
-  if (cached?.metadata) return { show: cached.metadata, score: cached.matchScore ?? 1, error: null, fromCache: true }
+  if (cached?.metadata) {
+    return { show: cached.metadata, score: cached.matchScore ?? 1, error: null, fromCache: true, stale: !!cached.stale }
+  }
   if (cached?.notFound) return { show: null, score: cached.matchScore ?? 0, error: null, fromCache: true }
 
   if (!apiKey) return { show: null, score: 0, error: NO_KEY }
@@ -210,7 +212,7 @@ async function fetchMetadata(item, cache = null, { tmdbApiKey } = {}) {
   const name = item.show || item.showFromName
   if (!name) return { metadata: null, error: null, fromCache: false, matchScore: 0 }
 
-  const { show, score, error, fromCache } = await findShow(name, tmdbApiKey, cache)
+  const { show, score, error, fromCache, stale: showStale } = await findShow(name, tmdbApiKey, cache)
   if (error) return { metadata: null, error, fromCache: false, matchScore: 0 }
   if (!show) return { metadata: null, error: null, fromCache: !!fromCache, matchScore: score }
 
@@ -227,12 +229,46 @@ async function fetchMetadata(item, cache = null, { tmdbApiKey } = {}) {
     return { metadata: null, error: null, fromCache: !!fromCache, matchScore: score }
   }
 
+  // What was served past its age, named the way `refreshById` takes it: the
+  // show under the folder name that found it, and the season under its show.
+  // The episode's own id is neither, which is why `externalIdOf` will not do.
+  const refresh = []
+  if (showStale) refresh.push({ kind: 'show', name, showId: show.showId })
+  if (cache?.getById(seasonKey(show.showId, placed.season))?.stale) {
+    refresh.push({ kind: 'season', showId: show.showId, season: placed.season })
+  }
+
   return {
     metadata: normalize(show, placed, episode, item),
     error: null,
     fromCache: !!fromCache,
     matchScore: score,
+    stale: refresh.length > 0,
+    refresh,
   }
+}
+
+// Fetch again what `fetchMetadata` reported stale, and write it back under the
+// key it was read from. A show is cached under the folder name that found it,
+// not its own name, so writing it under `showName` would leave the stale entry
+// in place and add one that no scan ever reads.
+async function refresh(target, cache, { tmdbApiKey } = {}) {
+  if (!tmdbApiKey || !target) return false
+  if (target.kind === 'show') {
+    const show = await fetchShow(target.showId, tmdbApiKey)
+    if (!show) return false
+    const previous = cache?.getBySearch(target.name, null)
+    cache?.setBySearch(target.name, null, { metadata: show, matchScore: previous?.matchScore ?? 1 })
+    return true
+  }
+  if (target.kind === 'season') {
+    await throttle()
+    const res = await getJson(url(`/tv/${encodeURIComponent(target.showId)}/season/${target.season}`, tmdbApiKey), { throttle })
+    if (!res.data) return false
+    cache?.setById(seasonKey(target.showId, target.season), { metadata: { episodes: normalizeEpisodes(res.data) } })
+    return true
+  }
+  return false
 }
 
 // --- the edit drawer ------------------------------------------------------
@@ -299,6 +335,6 @@ function buildProposal(item, metadata, libraryRoot, options = {}) {
 module.exports = {
   fetchMetadata, buildProposal, layoutValues, episodeRange,
   normalizeShow, normalizeEpisodes, findShow, seasonEpisodes, fromAbsolute,
-  scoreShow, searchTitleMulti, fetchOneById,
+  scoreShow, searchTitleMulti, fetchOneById, refresh,
   MIN_AUTO_MATCH_SCORE, IMAGE_BASE, NO_KEY,
 }

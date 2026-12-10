@@ -161,15 +161,9 @@ const music = {
   search: (title, narrow, _options) => musicbrainz.searchAlbums(title, narrow),
   fetchById: (id, _options) => musicbrainz.fetchOneById(id),
 
-  async refreshById(id, cache) {
-    const { metadata } = await musicbrainz.fetchOneById(id)
-    if (metadata) {
-      cache.setById(id, { metadata, matchScore: 1 })
-      cache.setBySearch(metadata.album, metadata.albumArtist, { metadata, matchScore: 1 })
-      return true
-    }
-    return false
-  },
+  // Takes what `identify` reported in `refresh` — a release, never a track id
+  // — since a release is what the cache holds.
+  refreshById: (target, cache) => musicbrainz.refresh(target, cache),
 
   // Where this track would go, and how that differs from where it is.
   //

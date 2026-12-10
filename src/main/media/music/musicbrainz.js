@@ -119,7 +119,12 @@ async function findRelease(album, albumArtist, cache) {
   if (!album) return { release: null, score: 0, error: null }
 
   const cached = cache?.getBySearch(album, albumArtist)
-  if (cached?.metadata) return { release: cached.metadata, score: cached.matchScore ?? 1, error: null, fromCache: true }
+  if (cached?.metadata) {
+    return {
+      release: cached.metadata, score: cached.matchScore ?? 1, error: null, fromCache: true,
+      stale: cached.stale ? { releaseId: cached.metadata.releaseId, album, albumArtist: albumArtist ?? null } : null,
+    }
+  }
   if (cached?.notFound) return { release: null, score: cached.matchScore ?? 0, error: null, fromCache: true }
 
   await throttle()
@@ -154,7 +159,9 @@ async function findRelease(album, albumArtist, cache) {
 // has to be searched for, only fetched.
 async function releaseById(releaseId, cache) {
   const cached = cache?.getById(releaseId)
-  if (cached?.metadata) return { release: cached.metadata, score: 1, error: null, fromCache: true }
+  if (cached?.metadata) {
+    return { release: cached.metadata, score: 1, error: null, fromCache: true, stale: cached.stale ? { releaseId } : null }
+  }
   if (cached?.notFound) return { release: null, score: 0, error: null, fromCache: true }
 
   const { release, error, notFound } = await lookupRelease(releaseId)
@@ -278,6 +285,11 @@ async function fetchMetadata(item, cache = null, _options = {}) {
 
   if (found.error) return { metadata: null, error: found.error, fromCache: false, matchScore: 0 }
 
+  // A record served past its age, named the way `refresh` takes it: by its
+  // release id, and by the album and artist that found it when a search did.
+  // The track's own id is neither, which is why `externalIdOf` will not do.
+  const stale = found.stale ? { stale: true, refresh: [found.stale] } : {}
+
   if (!found.release) {
     // Nothing matched, but the tags may still say enough to file the track.
     // Half an answer beats none: a track that knows its number and its title
@@ -293,7 +305,7 @@ async function fetchMetadata(item, cache = null, _options = {}) {
     // the end of the disc, or a bonus track the pressing does not have.
     // Reported rather than filed under a title it does not have.
     return item.track != null
-      ? { metadata: fromTags(item), error: null, fromCache: true, matchScore: (found.score ?? 0) * 0.5 }
+      ? { metadata: fromTags(item), error: null, fromCache: true, matchScore: (found.score ?? 0) * 0.5, ...stale }
       : { metadata: null, error: null, fromCache: !!found.fromCache, matchScore: found.score ?? 0 }
   }
 
@@ -302,7 +314,25 @@ async function fetchMetadata(item, cache = null, _options = {}) {
     error: null,
     fromCache: !!found.fromCache,
     matchScore: found.score ?? 0,
+    ...stale,
   }
+}
+
+// Fetch again a record `fetchMetadata` reported stale, and write it back under
+// every key it was read from. Written under the release's own album and
+// artist instead, a search the folder's tags spelt differently would stay
+// stale for good.
+async function refresh(target, cache) {
+  const releaseId = typeof target === 'string' ? target : target?.releaseId
+  if (!releaseId) return false
+  const { release } = await lookupRelease(releaseId)
+  if (!release) return false
+  cache?.setById(releaseId, { metadata: release, matchScore: 1 })
+  if (target.album) {
+    const previous = cache?.getBySearch(target.album, target.albumArtist)
+    cache?.setBySearch(target.album, target.albumArtist, { metadata: release, matchScore: previous?.matchScore ?? 1 })
+  }
+  return true
 }
 
 // --- the edit drawer ------------------------------------------------------
@@ -373,6 +403,6 @@ function buildProposal(item, metadata, libraryRoot, options = {}) {
 module.exports = {
   fetchMetadata, buildProposal, layoutValues, fromTags, fromRelease,
   normalizeRelease, creditName, scoreRelease, findRelease, releaseById, slugFor,
-  lookupRelease, placeTrack, searchAlbums, fetchOneById, trackIdOf, coverFor, term,
+  lookupRelease, placeTrack, searchAlbums, fetchOneById, refresh, trackIdOf, coverFor, term,
   MIN_AUTO_MATCH_SCORE, REQUEST_INTERVAL_MS, COVER_BASE, BASE_URL,
 }

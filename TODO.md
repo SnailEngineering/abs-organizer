@@ -253,7 +253,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 
 ### Nice to have
 
-- [ ] **[Reliability] TV and music cache entries never go stale.** `tmdb-tv.js` and
+- [x] **[Reliability] TV and music cache entries never go stale.** `tmdb-tv.js` and
       `musicbrainz.js` serve a cached hit without passing on its `stale` flag, so a show's or
       record's metadata is never refreshed however old it is. Wiring it in needs the id that was
       cached (show id, release id) rather than `externalIdOf`, which is the episode's or track's:

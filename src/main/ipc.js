@@ -240,6 +240,7 @@ function registerHandlers(windowFor, db) {
     let usedApi = false
 
     let stale = false
+    let refresh = null
     if (!metadata) {
       const res = await type.identify(item, cache, options)
       metadata = res.metadata
@@ -247,6 +248,7 @@ function registerHandlers(windowFor, db) {
       matchScore = res.matchScore ?? 0
       usedApi = !!metadata && !res.fromCache
       stale = !!res.stale
+      refresh = res.refresh ?? null
     }
 
     if (metadata) {
@@ -254,6 +256,7 @@ function registerHandlers(windowFor, db) {
         type.propose(item, metadata, libraryPath, { matchScore, pattern })
       return {
         stale,
+        refresh,
         matchScore,
         item: {
           ...proposal,
@@ -316,8 +319,8 @@ function registerHandlers(windowFor, db) {
   // changing a proposal under a user who has already approved it would trip
   // preflight's "proposal changed since scan" guard. The refreshed data is
   // there for the next scan.
-  async function refreshStale(run, ids) {
-    for (const id of ids) {
+  async function refreshStale(run, targets) {
+    for (const id of targets.values()) {
       if (run.cancelled) break
       await run.type.refreshById(id, run.cache, run.options)
     }
@@ -333,7 +336,9 @@ function registerHandlers(windowFor, db) {
     let done = 0
     let apiCalls = 0
     let apiErrors = 0
-    const staleIds = new Set()
+    // Keyed by its JSON, since a target can be an object (a TV season) and
+    // two hundred episodes of one show must refresh that show once.
+    const staleTargets = new Map()
 
     run.pending = []
     run.stats = () => ({
@@ -355,15 +360,19 @@ function registerHandlers(windowFor, db) {
     for (const item of items) {
       if (run.cancelled) break
 
-      const { item: enriched, usedApi, lookupError, stale, matchScore } =
+      const { item: enriched, usedApi, lookupError, stale, refresh, matchScore } =
         await enrichItem(item, run, carriedOver)
       done++
       if (usedApi) apiCalls++
       if (lookupError) apiErrors++
-      // The provider's own id for what was served stale — an ASIN, a TMDB id.
-      // Keyed on the ASIN, this only ever refreshed audiobooks.
-      const staleId = stale ? type.externalIdOf(enriched.metadata) : null
-      if (staleId) staleIds.add(staleId)
+      // What was served stale, the way the type's `refreshById` takes it. A
+      // type whose cache holds something other than the item — a TV show and
+      // its seasons, a music release — says what in `refresh`; for the rest
+      // it is the provider's own id for the item, an ASIN or a TMDB id.
+      if (stale) {
+        const targets = refresh ?? [type.externalIdOf(enriched.metadata)]
+        for (const t of targets) if (t != null) staleTargets.set(JSON.stringify(t), t)
+      }
 
       const record = session.toRecord(enriched, { matchScore, type })
       // Approved last scan for a different proposal than this one: the user
@@ -386,8 +395,8 @@ function registerHandlers(windowFor, db) {
 
     // Not awaited: the library is already usable and this only warms the cache
     // for next time.
-    if (staleIds.size > 0 && !run.cancelled) {
-      refreshStale(run, staleIds).catch(() => {})
+    if (staleTargets.size > 0 && !run.cancelled) {
+      refreshStale(run, staleTargets).catch(() => {})
     }
   }
 

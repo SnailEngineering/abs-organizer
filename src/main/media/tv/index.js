@@ -117,14 +117,9 @@ const tv = {
   search: (title, narrow, options) => tmdbTv.searchTitleMulti(title, narrow, options),
   fetchById: (id, options) => tmdbTv.fetchOneById(id, options),
 
-  async refreshById(id, cache, { tmdbApiKey } = {}) {
-    const { metadata } = await tmdbTv.fetchOneById(id, { tmdbApiKey })
-    if (metadata) {
-      cache.setBySearch(metadata.showName, null, { metadata, matchScore: 1 })
-      return true
-    }
-    return false
-  },
+  // Takes what `identify` reported in `refresh` — a show or a season, never
+  // an episode id — since those are what the cache holds.
+  refreshById: (target, cache, options) => tmdbTv.refresh(target, cache, options),
 
   // Where this episode would go, and how that differs from where it is.
   //
