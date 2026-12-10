@@ -5,7 +5,10 @@ import React from 'react'
 // rather than knowing what an audiobook library wants. See `settings` in
 // `src/main/media/`.
 
-export function SettingsField({ field, value, onChange }) {
+// A credential is never sent back to the renderer once saved — only whether
+// there is one — so a saved key shows as an empty box that says so, and
+// leaving it empty keeps the key.
+export function SettingsField({ field, value, saved = false, onChange }) {
   const id = `field-${field.id}`
 
   // A switch reads the other way round: the label belongs beside the box, not
@@ -44,7 +47,7 @@ export function SettingsField({ field, value, onChange }) {
             value={value ?? ''}
             spellCheck={false}
             autoComplete="off"
-            placeholder={field.credential ? 'Required' : ''}
+            placeholder={field.credential ? (saved ? 'Saved — type a new one to replace it' : 'Required') : ''}
             onChange={e => onChange(field.id, e.target.value)}
           />
         )}
@@ -54,12 +57,18 @@ export function SettingsField({ field, value, onChange }) {
   )
 }
 
-export default function SettingsFields({ type, options, onChange }) {
+export default function SettingsFields({ type, options, saved = [], onChange }) {
   if (!type?.settings?.length) return null
   return (
     <>
       {type.settings.map(field => (
-        <SettingsField key={field.id} field={field} value={options?.[field.id]} onChange={onChange} />
+        <SettingsField
+          key={field.id}
+          field={field}
+          value={options?.[field.id]}
+          saved={saved.includes(field.id)}
+          onChange={onChange}
+        />
       ))}
     </>
   )

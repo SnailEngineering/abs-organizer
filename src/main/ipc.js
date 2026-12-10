@@ -96,14 +96,18 @@ function registerHandlers(windowFor, db) {
   ipcMain.handle('media:type', (_, libraryId) =>
     session.describeTypeFor(db, libraryId))
 
-  ipcMain.handle('libraries:list', () => session.listLibraries(db))
-  ipcMain.handle('libraries:active', () => session.activeLibrary(db))
+  // Every library that crosses to the renderer goes through `forRenderer`,
+  // which keeps its credentials on this side.
+  const toRenderer = session.forRenderer
+
+  ipcMain.handle('libraries:list', () => session.listLibraries(db).map(toRenderer))
+  ipcMain.handle('libraries:active', () => toRenderer(session.activeLibrary(db)))
 
   // The home screen, in one call: every library with the numbers its card
   // shows. A scan in flight is known here and nowhere else, so the state pill
   // has to be told about it rather than reading it back out of the database.
   ipcMain.handle('libraries:cards', () =>
-    session.libraryCards(db, { isScanning: id => enrichments.has(id) }))
+    session.libraryCards(db, { isScanning: id => enrichments.has(id) }).map(toRenderer))
 
   // What the renderer may change about a library, and nothing else. A media
   // type is what a library *is* — its scans, filters and cache all hang off
@@ -152,7 +156,7 @@ function registerHandlers(windowFor, db) {
       const check = templates.validate(mediaTypes.patternFor(type, patch.layout), type?.tokens ?? [])
       if (!check.ok) throw new Error(check.error)
     }
-    return session.updateLibrary(db, current.id, patch)
+    return toRenderer(session.updateLibrary(db, current.id, patch))
   })
 
   // What a layout would do to this library, against real items from its newest
@@ -182,7 +186,7 @@ function registerHandlers(windowFor, db) {
   })
   ipcMain.handle('libraries:set-active', (_, libraryId) => {
     session.setActive(db, libraryId)
-    return session.activeLibrary(db)
+    return toRenderer(session.activeLibrary(db))
   })
 
   // What the add-library flow needs to know about a folder before it will
@@ -211,8 +215,8 @@ function registerHandlers(windowFor, db) {
     const same = sharing.find(l => l.mediaType === mediaType) ?? null
     return {
       ok: true,
-      existing: same,
-      alsoHere: sharing.filter(l => l.mediaType !== mediaType),
+      existing: toRenderer(same),
+      alsoHere: sharing.filter(l => l.mediaType !== mediaType).map(toRenderer),
     }
   }
 
@@ -221,7 +225,8 @@ function registerHandlers(windowFor, db) {
   ipcMain.handle('libraries:add', (_, { mediaType, rootPath, name, options } = {}) => {
     const check = inspectRoot(rootPath, mediaType)
     if (!check.ok) throw new Error(check.reason)
-    return session.addLibrary(db, { mediaType, rootPath: String(rootPath).trim(), name, options })
+    const added = session.addLibrary(db, { mediaType, rootPath: String(rootPath).trim(), name, options })
+    return { ...added, library: toRenderer(added.library) }
   })
 
   // Never touches a file on disk. The confirmation in the UI says so, and this

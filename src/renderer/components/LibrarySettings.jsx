@@ -122,6 +122,7 @@ export default function LibrarySettings({ card, onBack, onSaved, onRemoved, onHi
           <SettingsFields
             type={card.type}
             options={options}
+            saved={card.credentialsSet ?? []}
             onChange={(id, value) => setOptions(prev => ({ ...prev, [id]: value }))}
           />
         </section>

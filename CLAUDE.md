@@ -402,6 +402,11 @@ per-library settings in `library.options` — which fields those are is declared
 so the Audible region and a TMDB key are rendered by the same component and neither the add flow
 nor the settings screen knows what an audiobook library wants.
 
+A field the type marks `credential` is sealed with `safeStorage` on the way into the database
+(`src/main/secrets.js`; stored as given where no keychain exists) and **never sent to the
+renderer**. Every library that crosses IPC goes through `session.forRenderer`, which replaces the
+credentials with `credentialsSet`, and a blank credential in a settings save means "keep it".
+
 The home screen's cards come from `librariesRepo.overview` — one query per library for the newest
 scan, its item count and how many of those items have at least one issue. Whether a scan is
 *running* is not in that query: it lives in the main process's enrichment map, because a crash

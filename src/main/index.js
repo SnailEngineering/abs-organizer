@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, nativeTheme, session, shell } = require('electron')
+const { app, BrowserWindow, dialog, nativeTheme, safeStorage, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
 const settingsRepo = require('./db/repo/settings')
@@ -6,6 +6,8 @@ const scansRepo = require('./db/repo/scans')
 const { backgroundFor } = require('../shared/theme.mjs')
 const { migrateLegacyUserData } = require('./user-data-migration')
 const { open } = require('./db')
+const secrets = require('./secrets')
+const { sealStoredCredentials } = require('./session')
 const { importLegacyJson } = require('./db/import-json')
 const { allowedNavigation } = require('./navigation')
 
@@ -172,6 +174,16 @@ async function start() {
   // last run ending.
   const interrupted = scansRepo.settleInterrupted(db)
   if (interrupted) console.log(`[startup] ${interrupted} interrupted scan(s) marked cancelled`)
+
+  // API keys go into the OS keychain's keeping from here on, and any saved
+  // before that (or while no keychain was available) are sealed now.
+  secrets.useBackend(safeStorage)
+  try {
+    const sealed = sealStoredCredentials(db)
+    if (sealed) console.log(`[startup] sealed the credentials of ${sealed} librar${sealed === 1 ? 'y' : 'ies'}`)
+  } catch (err) {
+    console.warn('[startup] could not seal stored credentials:', err.message)
+  }
 
   applySecurityPolicy()
   const themeSetting = () => settingsRepo.get(db, 'theme', 'system')

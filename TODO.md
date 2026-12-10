@@ -272,7 +272,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       `db/repo/libraries.js:50-56`); `libraries:ensure` creates a library without `inspectRoot` and
       nothing in the renderer calls it (`preload.js:36`). Fix: drop `ensure` from the bridge,
       refuse `mediaType` in a patch, and re-inspect a changed root in the handler.
-- [ ] **[Security] API keys are stored in plain text and sent to the renderer.** The TMDB key lives
+- [x] **[Security] API keys are stored in plain text and sent to the renderer.** The TMDB key lives
       in `library.options` and rides along in every home card (`session.js:48-58`). Fix: encrypt
       with `safeStorage` and send the renderer only whether a key is set.
 - [x] **[Security] Plan export is open to CSV formula injection.** A folder name or provider title

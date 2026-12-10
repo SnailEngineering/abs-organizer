@@ -6,6 +6,7 @@ const itemsRepo = require('./db/repo/items')
 const cacheRepo = require('./db/repo/cache')
 const mediaTypes = require('./media')
 const { diffVocabulary, storedDiff } = require('./structure')
+const secrets = require('./secrets')
 
 // Library and scan state, and the translation between a database row and the
 // object shape the renderer works in.
@@ -46,6 +47,21 @@ function saveGlobalSettings(db, patch = {}) {
 
 // --- libraries -----------------------------------------------------------
 
+// The fields a type marks `credential`. These are sealed on the way into the
+// database, opened on the way out, and never handed to the renderer.
+const credentialIds = mediaType =>
+  (mediaTypes.get(mediaType)?.settings ?? []).filter(f => f.credential).map(f => f.id)
+
+function withCredentials(mediaType, options, transform) {
+  const out = { ...options }
+  for (const id of credentialIds(mediaType)) {
+    if (out[id] !== undefined) out[id] = transform(out[id])
+  }
+  return out
+}
+
+const sealOptions = (mediaType, options) => withCredentials(mediaType, options, secrets.seal)
+
 function describeLibrary(library) {
   if (!library) return null
   return {
@@ -56,8 +72,42 @@ function describeLibrary(library) {
     layout: library.layout,
     // The type's declared defaults underneath whatever this library was given,
     // so a setting added to a type later reaches libraries created before it.
-    options: { ...mediaTypes.defaultOptions(mediaTypes.get(library.mediaType)), ...library.options },
+    options: withCredentials(library.mediaType, {
+      ...mediaTypes.defaultOptions(mediaTypes.get(library.mediaType)),
+      ...library.options,
+    }, secrets.unseal),
   }
+}
+
+// A library as the renderer may see it: its credentials reduced to whether
+// each one is set. The settings screen shows "saved" and offers to replace
+// one; it has no reason to hold the key itself, and a renderer compromised by
+// something it displayed would otherwise have it to send somewhere.
+function forRenderer(library) {
+  if (!library) return library
+  const ids = credentialIds(library.mediaType)
+  const options = { ...library.options }
+  const credentialsSet = []
+  for (const id of ids) {
+    if (String(options[id] ?? '').trim()) credentialsSet.push(id)
+    delete options[id]
+  }
+  return { ...library, options, credentialsSet }
+}
+
+// Seal any credential still stored as it was typed: every one saved before
+// sealing existed, and any saved while no keychain was available. Run once at
+// startup, after the backend is set.
+function sealStoredCredentials(db) {
+  let sealed = 0
+  for (const row of librariesRepo.list(db)) {
+    const next = sealOptions(row.mediaType, row.options ?? {})
+    if (JSON.stringify(next) !== JSON.stringify(row.options ?? {})) {
+      librariesRepo.update(db, row.id, { options: next })
+      sealed++
+    }
+  }
+  return sealed
 }
 
 function activeLibrary(db) {
@@ -82,10 +132,10 @@ function ensureLibrary(db, rootPath, { mediaType = MEDIA_TYPE, name, options } =
     mediaType,
     name: name ?? mediaTypes.get(mediaType)?.label ?? mediaType,
     rootPath,
-    options: { ...mediaTypes.defaultOptions(mediaTypes.get(mediaType)), ...options },
+    options: sealOptions(mediaType, { ...mediaTypes.defaultOptions(mediaTypes.get(mediaType)), ...options }),
   })
   if (existing && options) {
-    librariesRepo.update(db, library.id, { options: { ...library.options, ...options } })
+    librariesRepo.update(db, library.id, { options: { ...library.options, ...sealOptions(mediaType, options) } })
   }
   setActive(db, library.id)
   return describeLibrary(librariesRepo.get(db, library.id))
@@ -95,7 +145,15 @@ function updateLibrary(db, libraryId, patch = {}) {
   const library = librariesRepo.get(db, libraryId)
   if (!library) return null
   const next = { ...patch }
-  if (patch.options) next.options = { ...library.options, ...patch.options }
+  if (patch.options) {
+    // A blank credential means "leave it as it is": the renderer is never sent
+    // the key, so a settings form saved without retyping it sends nothing.
+    const given = { ...patch.options }
+    for (const id of credentialIds(library.mediaType)) {
+      if (!String(given[id] ?? '').trim()) delete given[id]
+    }
+    next.options = { ...library.options, ...sealOptions(library.mediaType, given) }
+  }
   return describeLibrary(librariesRepo.update(db, libraryId, next))
 }
 
@@ -208,7 +266,7 @@ function addLibrary(db, { mediaType, rootPath, name, options = {} } = {}) {
     rootPath,
     name: String(name ?? '').trim() || type.label,
     // Whatever the flow was told, on top of the type's own declared defaults.
-    options: { ...mediaTypes.defaultOptions(type), ...options },
+    options: sealOptions(mediaType, { ...mediaTypes.defaultOptions(type), ...options }),
   })
   setActive(db, id)
   return { library: describeLibrary(librariesRepo.get(db, id)), created: true }
@@ -380,6 +438,7 @@ function relativeWithin(root, absolute) {
 module.exports = {
   globalSettings, saveGlobalSettings,
   activeLibrary, setActive, ensureLibrary, updateLibrary, listLibraries, libraryOr,
+  forRenderer, sealStoredCredentials,
   mediaTypeList, describeTypeFor, libraryCards, addLibrary, removeLibrary,
   currentScan, describeScan, clearScans, scanSummary,
   toItem, toRecord, relativeWithin,
