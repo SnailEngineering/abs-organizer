@@ -298,7 +298,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [x] **[UX] Buttons that say where they don't go.** Summary's "Library config" and the review
       screen's back button ("Back to library config") both go to the home screen
       (`SummaryView.jsx:78`, `LibraryView.jsx:323`).
-- [ ] **[UX] The TMDB key's help text names themoviedb.org but does not link to it.** The window
+- [x] **[UX] The TMDB key's help text names themoviedb.org but does not link to it.** The window
       already routes `https:` links to the browser; give the setting a link.
 - [x] **[Reliability] The global `concurrency` setting is stored and never read**
       (`session.js:28`). Remove it, or wire it to something, and update CLAUDE.md either way.

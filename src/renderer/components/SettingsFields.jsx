@@ -52,7 +52,16 @@ export function SettingsField({ field, value, saved = false, onChange }) {
           />
         )}
       </label>
-      {field.help && <p className="config-hint">{field.help}</p>}
+      {(field.help || field.link) && (
+        <p className="config-hint">
+          {field.help}
+          {/* A new-window link is handed to the system browser by the main
+              process; nothing outside the app opens inside it. */}
+          {field.link && (
+            <>{field.help ? ' ' : ''}<a href={field.link.href} target="_blank" rel="noreferrer">{field.link.label}</a></>
+          )}
+        </p>
+      )}
     </div>
   )
 }

@@ -34,6 +34,7 @@ const movies = {
       type: 'password',
       credential: true,
       help: 'TMDB answers nothing without one. A key is free from themoviedb.org.',
+      link: { href: 'https://www.themoviedb.org/settings/api', label: 'Get a TMDB API key' },
     },
     {
       id: 'foldFlatFiles',

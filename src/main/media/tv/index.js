@@ -35,6 +35,7 @@ const tv = {
       type: 'password',
       credential: true,
       help: 'The same key a movie library uses. Free from themoviedb.org.',
+      link: { href: 'https://www.themoviedb.org/settings/api', label: 'Get a TMDB API key' },
     },
   ],
 
