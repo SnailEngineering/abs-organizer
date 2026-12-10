@@ -35,8 +35,8 @@ choices and the facts a change is most likely to undo without noticing.
   `better-sqlite3` touches one file (at the cost of a native build step).
 - `session.webRequest.onHeadersReceived` **does** fire for `file://` loads in Electron 44, and the
   CSP it sets is enforced there — probed in Dec 2026 with a page whose inline script the header
-  blocked. So the header policy in `src/main/index.js` is what governs the packaged app, and the
-  looser `<meta>` policy in `src/renderer/index.html` only ever narrows it further.
+  blocked. So the header policy is what governs the packaged app. It lives in `src/shared/csp.mjs`,
+  and the build writes the same policy into `dist/index.html`'s `<meta>`, so the two agree.
 - Measured baselines, for noticing a regression: 1,097 real audiobooks — counts 10 ms, page 5 ms,
   duplicates 14 ms, one home card 10.6 ms. A generated 18,000-track music library — scan 2.1 s,
   enrichment 0.5 s, counts 32 ms, page 1–3 ms, duplicates 75 ms, search 44 ms, 25.0 MB per scan.
@@ -279,7 +279,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       starting with `=`, `+`, `-` or `@` becomes a formula when the CSV is opened in a spreadsheet
       (`ipc.js:926-929`). Fix: prefix those cells with `'`. Also drop the leading `#` comment line,
       which spreadsheets read as the first data row.
-- [ ] **[Security] Tidy the CSP.** The header policy is the one enforced (see Verified facts), but
+- [x] **[Security] Tidy the CSP.** The header policy is the one enforced (see Verified facts), but
       `index.html`'s `<meta>` still allows `'unsafe-inline'` scripts and any `https:` image. Make
       them say the same thing so nobody relies on the weaker one.
 - [ ] **[Reliability] Preflight does not check name length.** A long title plus subtitle and ASIN
