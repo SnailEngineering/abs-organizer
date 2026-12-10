@@ -175,7 +175,7 @@ function undoOne(item, libraryPath) {
   // Filing a loose film created a folder for it. Undoing that has to take
   // the folder with it, or the library keeps an empty one the next scan has
   // to report as holding nothing.
-  for (const f of done) pruneEmptyAncestors(path.dirname(f.undoFrom), libraryPath, 2)
+  for (const f of done) pruneEmptyAncestors(path.dirname(f.undoFrom), libraryPath)
   return { ...item, status: 'undone' }
 }
 

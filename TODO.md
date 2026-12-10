@@ -258,7 +258,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       record's metadata is never refreshed however old it is. Wiring it in needs the id that was
       cached (show id, release id) rather than `externalIdOf`, which is the episode's or track's:
       have `identify` return the id to refresh alongside `stale`.
-- [ ] **[UX/Reliability] Emptied folders survive a move when the OS has left junk in them.**
+- [x] **[UX/Reliability] Emptied folders survive a move when the OS has left junk in them.**
       `pruneEmptyAncestors` needs `readdirSync(dir).length === 0` (`executor.js:183`), so a folder
       holding only `.DS_Store`, `._*`, `Thumbs.db` or `desktop.ini` — routine on a NAS browsed from a
       Mac — is left behind. It also climbs only two levels, so a track moved out of

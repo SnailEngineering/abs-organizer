@@ -105,6 +105,39 @@ test('moveFolder: prunes the emptied author folder but never the library root', 
   assert.ok(fs.existsSync(root), 'library root must never be pruned')
 })
 
+test('moveFolder: a folder holding only what the OS left in it counts as empty', async () => {
+  const root = tmpLib()
+  const from = mkBook(root, path.join('Old Author', 'Series', 'Book'))
+  fs.writeFileSync(path.join(root, 'Old Author', 'Series', '.DS_Store'), 'finder')
+  fs.writeFileSync(path.join(root, 'Old Author', '._Series'), 'appledouble')
+  fs.writeFileSync(path.join(root, 'Old Author', 'Thumbs.db'), 'explorer')
+  fs.writeFileSync(path.join(root, '.DS_Store'), 'root junk')
+  const to = path.join(root, 'New Author', 'Book')
+
+  await moveFolder({ path: from, proposedPath: to }, root, planBatch(root, [{ path: from, proposedPath: to }]))
+
+  assert.ok(!fs.existsSync(path.join(root, 'Old Author')), 'every emptied level is pruned, junk and all')
+  assert.ok(fs.existsSync(path.join(root, '.DS_Store')), "the root's own junk is not this move's business")
+})
+
+test('moveFolder: junk beside something real keeps the folder, and the junk', async () => {
+  const root = tmpLib()
+  const from = mkBook(root, path.join('Author', 'Book'))
+  fs.writeFileSync(path.join(root, 'Author', '.DS_Store'), 'finder')
+  fs.writeFileSync(path.join(root, 'Author', 'cover.jpg'), 'art')
+  fs.mkdirSync(path.join(root, 'Other', 'Nested'), { recursive: true })
+  const from2 = mkBook(root, path.join('Other', 'Book'))
+  const to = path.join(root, 'New', 'Book')
+  const to2 = path.join(root, 'New', 'Book 2')
+  const batch = planBatch(root, [{ path: from, proposedPath: to }, { path: from2, proposedPath: to2 }])
+
+  await moveFolder({ path: from, proposedPath: to }, root, batch)
+  await moveFolder({ path: from2, proposedPath: to2 }, root, batch)
+
+  assert.ok(fs.existsSync(path.join(root, 'Author', '.DS_Store')), 'nothing is deleted from a folder that stays')
+  assert.ok(fs.existsSync(path.join(root, 'Other', 'Nested')), 'an empty folder inside is somebody\'s, and keeps its parent')
+})
+
 test('moveLog: is append-only, so a batch does not rewrite earlier entries', async () => {
   const root = tmpLib()
   const a = mkBook(root, 'A')

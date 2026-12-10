@@ -185,29 +185,41 @@ async function moveFolder(proposal, libraryPath, batchId) {
 
   // Outside the try: from here on the folder has moved, and nothing that
   // goes wrong can make that a failure.
-  pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
+  pruneEmptyAncestors(path.dirname(from), libraryPath)
   const journalError = record(libraryPath, batchId, { event: 'moved', from, to, kind: 'folder' })
   return withJournal({ from, to, status: 'moved', timestamp: new Date().toISOString() }, journalError)
 }
 
-// Tidy up the container folders an item just vacated. Bounded by the
-// library root: an unguarded walk upwards from an arbitrary path has no
-// business calling rmdir, even where the current call sites cannot reach
-// past it.
-function pruneEmptyAncestors(dir, libraryPath, levels) {
-  if (levels <= 0) return
+// Files an OS leaves in a folder on its own account: Finder's view settings
+// and AppleDouble resource forks (routine on a NAS browsed from a Mac), and
+// Explorer's thumbnail cache and folder settings. A folder holding only these
+// is empty to anyone who looks at it, and leaving it behind after a move is
+// exactly the clutter this tool exists to remove.
+const OS_JUNK = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini', '.localized'])
+const isOsJunk = name => OS_JUNK.has(name) || name.startsWith('._')
+
+// Tidy up the container folders an item just vacated, as far up as they are
+// empty: a track moved out of `Artist/Album/CD1/` can empty all three.
+// Bounded by the library root: an unguarded walk upwards from an arbitrary
+// path has no business calling rmdir, even where the current call sites
+// cannot reach past it.
+//
+// The junk is only deleted once it is the *only* thing in the folder, and only
+// files — a folder inside is somebody's, and keeps its parent alive.
+function pruneEmptyAncestors(dir, libraryPath) {
   if (!libraryPath) return
   if (!isInsideRoot(dir, libraryPath)) return
   if (path.resolve(dir) === path.resolve(libraryPath)) return
 
   try {
-    if (fs.readdirSync(dir).length === 0) {
-      fs.rmdirSync(dir)
-      pruneEmptyAncestors(path.dirname(dir), libraryPath, levels - 1)
-    }
+    const entries = fs.readdirSync(dir, { withFileTypes: true })
+    if (!entries.every(e => e.isFile() && isOsJunk(e.name))) return
+    for (const e of entries) fs.unlinkSync(path.join(dir, e.name))
+    fs.rmdirSync(dir)
   } catch {
-    // ignore — dir may already be gone or protected
+    return // dir may already be gone or protected
   }
+  pruneEmptyAncestors(path.dirname(dir), libraryPath)
 }
 
 // The second of the two places `capabilities.renamesFiles` is enforced.
@@ -260,7 +272,7 @@ async function moveFile(proposal, libraryPath, batchId, { renamesFiles = false }
   const journalError = tryAppend(libraryPath, done.reverse().map(move => ({
     event: 'moved', batchId, from: move.from, to: move.to, kind: 'file', group: from, timestamp,
   })))
-  pruneEmptyAncestors(path.dirname(from), libraryPath, 2)
+  pruneEmptyAncestors(path.dirname(from), libraryPath)
 
   return withJournal({ from, to, status: 'moved', timestamp, files: moves }, journalError)
 }
