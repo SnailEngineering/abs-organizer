@@ -177,10 +177,14 @@ function registerHandlers(windowFor, db) {
     const root = library.rootPath
     const samples = (scan ? itemsRepo.spread(db, scan.id, PREVIEW_SAMPLES) : [])
       .map(r => session.toItem(root, r, type))
-      .map(item => ({
-        from: item.relativePath,
-        to: type.propose(item, item.metadata, root, { pattern }).proposedRelativePath,
-      }))
+      .map(item => {
+        try {
+          return { from: item.relativePath, to: type.propose(item, item.metadata, root, { pattern }).proposedRelativePath }
+        } catch (err) {
+          if (!(err instanceof templates.TemplateError)) throw err
+          return { from: item.relativePath, to: null, error: err.message }
+        }
+      })
 
     return { pattern, error: null, samples }
   })
@@ -277,9 +281,22 @@ function registerHandlers(windowFor, db) {
       refresh = res.refresh ?? null
     }
 
+    // A custom layout that leaves this item with an empty folder name is not a
+    // proposal: rendered anyway, the item would land a level up, inside or as
+    // its own parent. It is reported, with what was found, and not offered.
+    let proposed = null
+    let layoutError = null
     if (metadata) {
-      const { proposal, proposedRelativePath, diff } =
-        type.propose(item, metadata, libraryPath, { matchScore, pattern })
+      try {
+        proposed = type.propose(item, metadata, libraryPath, { matchScore, pattern })
+      } catch (err) {
+        if (!(err instanceof templates.TemplateError)) throw err
+        layoutError = err.message
+      }
+    }
+
+    if (proposed) {
+      const { proposal, proposedRelativePath, diff } = proposed
       return {
         stale,
         refresh,
@@ -306,6 +323,9 @@ function registerHandlers(windowFor, db) {
     }
 
     const issues = type.computeIssues(item, null)
+    if (layoutError) {
+      issues.push({ code: 'layout_unfillable', label: layoutError, severity: 'warning' })
+    }
     if (lookupError) {
       issues.push({ code: 'lookup_error', label: `Lookup failed: ${lookupError}`, severity: 'error' })
     }
@@ -314,7 +334,7 @@ function registerHandlers(windowFor, db) {
       matchScore: 0,
       item: {
         ...item,
-        metadata: null,
+        metadata: layoutError ? metadata : null,
         proposedPath: null,
         proposedRelativePath: null,
         confidence: 0,

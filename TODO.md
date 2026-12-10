@@ -285,7 +285,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [x] **[Reliability] Preflight does not check name length.** A long title plus subtitle and ASIN
       can pass 255 bytes and fail with `ENAMETOOLONG` mid-batch. Fix: check every proposed segment's
       UTF-8 byte length in preflight.
-- [ ] **[Reliability] A custom layout can render without the item's own folder.** `validate` checks
+- [x] **[Reliability] A custom layout can render without the item's own folder.** `validate` checks
       the last segment *has* a token, not that it can be non-empty (`templates.js:141-170`), so
       `{author}/{asin}` proposes a book with no ASIN as its author folder. Preflight usually refuses
       it as "destination already exists", but not always. Fix: refuse a proposal whose segment count

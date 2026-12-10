@@ -792,12 +792,30 @@ async function scannedLibrary(invoke, db, { layout } = {}) {
   let items = []
   for (let i = 0; i < 300; i++) {
     items = (await invoke('items:page', scanId, { filter: 'all' })).items
-    if (items.length === 2 && items.every(b => b.proposedRelativePath)) break
+    if (items.length === 2 && items.every(b => b.proposedRelativePath || b.issues?.some(i => i.code === 'layout_unfillable'))) break
     await new Promise(resolve => setTimeout(resolve, 10))
   }
   const by = title => items.find(b => b.metadata?.title === title)
   return { library, scanId, root, byTitle: by }
 }
+
+test('ipc: a layout an item cannot fill is reported on that item, not proposed a level up', async () => {
+  const { db, invoke } = harness()
+  // A standalone book has no series, and `{series}` here is not optional.
+  const layout = '{author}/{series}/{title}'
+  const { byTitle, library } = await scannedLibrary(invoke, db, { layout })
+
+  const standalone = byTitle('Warbreaker')
+  assert.equal(standalone.proposedRelativePath, null, 'not filed as its author folder\'s child by accident')
+  assert.ok(standalone.issues.some(i => i.code === 'layout_unfillable'))
+  assert.equal(standalone.metadata.asin, 'B003EZYDBO', 'what was found is kept')
+  assert.equal(byTitle('The Way of Kings').proposedRelativePath,
+    path.join('Brandon Sanderson', 'The Stormlight Archive', 'The Way of Kings'))
+
+  const preview = await invoke('layout:preview', library.id, layout)
+  assert.ok(preview.samples.some(s => s.to === null && /without a name/.test(s.error)))
+  db.close()
+})
 
 // --- music ----------------------------------------------------------------
 

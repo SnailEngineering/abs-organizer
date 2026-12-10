@@ -124,12 +124,19 @@ function render(pattern, values = {}, { tokens = [] } = {}) {
     }
 
     if (drop) continue
+    // A segment with nothing optional in it that still comes out empty is a
+    // folder the pattern promised and the item cannot fill. Dropping it would
+    // shift everything below up a level — `{author}/{asin}` for a book with no
+    // ASIN proposes the book *as* its author's folder — so it is refused.
+    const segmentText = sanitizeSegment(text)
+    if (!segmentText) {
+      throw new TemplateError('The layout leaves this item without a name for one of its folders.')
+    }
     // The assembled name is sanitized as a whole too. An ASIN or a position
     // arrives raw from metadata or from a hand-typed override, and a separator
     // in either would otherwise turn one folder name into a directory path and
     // silently file the item somewhere else.
-    const segment = sanitizeSegment(text)
-    if (segment) out.push(segment)
+    out.push(segmentText)
   }
 
   return out
@@ -167,6 +174,11 @@ function validate(pattern, tokens = []) {
   // literals would file every book of a series under one name.
   const last = parsed[parsed.length - 1]
   if (!last.some(n => n.name)) return fail('The last folder needs a token to name the item by.')
+  // `?` drops its whole segment, and the last segment is the item itself: an
+  // item with that token empty would have no name and land in its parent.
+  if (last.some(n => n.optional)) {
+    return fail('The last folder is the item itself, so it cannot be optional — drop the ? there.')
+  }
 
   return { ok: true, error: null }
 }

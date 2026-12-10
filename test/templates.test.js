@@ -98,8 +98,24 @@ test('templates: a token with a declared fallback never renders empty', () => {
     ['Unknown Author', 'Unknown Title [B0]'])
 })
 
-test('templates: a token with no fallback and no value simply contributes nothing', () => {
-  assert.deepEqual(render('{author}/{title}', { author: 'A' }, { tokens: [{ id: 'author' }, { id: 'title' }] }), ['A'])
+test('templates: a required folder the item cannot fill is refused, not dropped', () => {
+  // Dropped, `{author}/{title}` with no title would propose the item *as* its
+  // author's folder.
+  assert.throws(
+    () => render('{author}/{title}', { author: 'A' }, { tokens: [{ id: 'author' }, { id: 'title' }] }),
+    TemplateError
+  )
+  assert.throws(
+    () => render('{author}/{asin}', { author: 'A' }, { tokens: [{ id: 'author' }, { id: 'asin' }] }),
+    /without a name/
+  )
+})
+
+test('templates: an empty token beside text that survives keeps its segment', () => {
+  assert.deepEqual(
+    render('{author}/{title}{ [asin]}', { author: 'A', title: 'T' }, { tokens: [{ id: 'author' }, { id: 'title' }, { id: 'asin' }] }),
+    ['A', 'T']
+  )
 })
 
 // --- sanitizing ----------------------------------------------------------
@@ -120,9 +136,18 @@ test('templates: a value is sanitized in its own right, not only once assembled'
   assert.equal(lay({ author: 'A', title: 'So, Anyway...', asin: 'B0' })[1], 'So, Anyway [B0]')
 })
 
-test('templates: a value that sanitizes away takes its segment with it', () => {
+test('templates: a value that sanitizes away is refused, never a segment', () => {
   // ".." is the one that matters: a segment of it would climb out of the root.
-  assert.deepEqual(render('{author}/{title}', { author: '..', title: 'T' }, { tokens: [{ id: 'author' }, { id: 'title' }] }), ['T'])
+  assert.throws(
+    () => render('{author}/{title}', { author: '..', title: 'T' }, { tokens: [{ id: 'author' }, { id: 'title' }] }),
+    TemplateError
+  )
+})
+
+test('templates: a last folder that could be dropped is not a layout', () => {
+  const tokens = [{ id: 'author' }, { id: 'title' }, { id: 'asin' }]
+  assert.match(validate('{author}/{title}{ [asin?]}', tokens).error, /cannot be optional/)
+  assert.equal(validate('{author}/{series?}/{title}', [...tokens, { id: 'series' }]).ok, true, 'optional above it is fine')
 })
 
 // --- parsing -------------------------------------------------------------

@@ -133,9 +133,11 @@ function LayoutPreview({ card, preview }) {
       {preview.samples.map(sample => (
         <div className="layout-sample" key={sample.from}>
           <code className="layout-from">{sample.from}</code>
-          {sample.to === sample.from
-            ? <span className="layout-unchanged">unchanged</span>
-            : <code className="layout-to">{sample.to}</code>}
+          {sample.error
+            ? <span className="error-msg">{sample.error}</span>
+            : sample.to === sample.from
+              ? <span className="layout-unchanged">unchanged</span>
+              : <code className="layout-to">{sample.to}</code>}
         </div>
       ))}
     </div>
