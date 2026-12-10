@@ -275,7 +275,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [ ] **[Security] API keys are stored in plain text and sent to the renderer.** The TMDB key lives
       in `library.options` and rides along in every home card (`session.js:48-58`). Fix: encrypt
       with `safeStorage` and send the renderer only whether a key is set.
-- [ ] **[Security] Plan export is open to CSV formula injection.** A folder name or provider title
+- [x] **[Security] Plan export is open to CSV formula injection.** A folder name or provider title
       starting with `=`, `+`, `-` or `@` becomes a formula when the CSV is opened in a spreadsheet
       (`ipc.js:926-929`). Fix: prefix those cells with `'`. Also drop the leading `#` comment line,
       which spreadsheets read as the first data row.

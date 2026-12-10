@@ -12,6 +12,7 @@ const { backgroundFor } = require('../shared/theme.mjs')
 const { valueAt } = require('../shared/fields.mjs')
 const mediaTypes = require('./media')
 const templates = require('./templates')
+const { csvTable } = require('./csv')
 const cacheRepo = require('./db/repo/cache')
 const scansRepo = require('./db/repo/scans')
 const itemsRepo = require('./db/repo/items')
@@ -990,10 +991,6 @@ function registerHandlers(windowFor, db) {
     })
     if (result.canceled || !result.filePath) return { saved: false }
 
-    const cell = v => {
-      const s = v == null ? '' : String(v)
-      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-    }
     // The metadata columns are the type's own edit fields — author, series
     // and ASIN for a book; year, edition and IMDb id for a film — read the
     // way the edit drawer reads them.
@@ -1008,8 +1005,9 @@ function registerHandlers(windowFor, db) {
         (i.issues ?? []).map(x => x.label).join('; '),
       ]),
     ]
-    const csv = table.map(r => r.map(cell).join(',')).join('\n') + '\n'
-    fs.writeFileSync(result.filePath, `# snail-wrangler plan — ${libraryPath}\n${csv}`)
+    // No comment line above the header: a spreadsheet reads it as the first
+    // row of data and shifts every column name down by one.
+    fs.writeFileSync(result.filePath, csvTable(table))
     return { saved: true, filePath: result.filePath, count: rows.length }
   })
 

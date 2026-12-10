@@ -1615,7 +1615,7 @@ test('ipc: a plan export has the type\'s own columns, not an audiobook\'s', asyn
   } finally {
     electronStub.dialog.showSaveDialog = save
   }
-  const [, header, row] = fs.readFileSync(out, 'utf8').split('\n')
+  const [header, row] = fs.readFileSync(out, 'utf8').split('\n')
   assert.equal(header, 'current_path,proposed_path,Title,Year,Edition,IMDb ID,TMDB ID,confidence,issues')
   assert.match(row, /,Inception,2010,,tt1375666,27205,/)
   db.close()
