@@ -5,7 +5,7 @@ multi-library media organizer covering Audiobooks, Movies, TV shows and Music.
 
 Phases 0–9 and the drag-a-folder partial scan have shipped, and their write-ups have been taken out
 of this file; `git log` is the record of how each one landed. What is left is the pre-release review
-below and Phase 10. The suite stands at 584 tests, all passing, and every item here should leave it
+below and Phase 10. The suite stands at 644 tests, all passing, and every item here should leave it
 green. Read **Decisions** and **Things that are easy to break** first: they are the load-bearing
 choices and the facts a change is most likely to undo without noticing.
 
@@ -306,8 +306,9 @@ packaging are folded into Phase 10 instead of being listed twice.
 ## Phase 10 — Ship
 
 - [ ] DMG background for the new name
-- [ ] Verify `git clone && npm install && npm start` on a clean machine — the whole point. Two
-      things will trip it first:
+- [ ] Verify `git clone && npm install && npm start` on a clean machine — the whole point. The three
+      known trip-ups below are handled; what is left is doing it on a machine that has never seen
+      the repo:
   - [x] `vite.config.js` has `port: 5173` without `strictPort: true`. If 5173 is taken, Vite moves
         to 5174 while `wait-on` keeps waiting on 5173 — or worse, connects to whatever is there
   - [x] `engines` says `node >= 22`, but `node:sqlite` is only unflagged from 22.13, so `npm test`
