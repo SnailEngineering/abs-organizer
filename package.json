@@ -60,7 +60,14 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "extendInfo": {
+        "NSNetworkVolumesUsageDescription": "Snail Wrangler reads your media library to propose how to tidy it, and moves folders only when you approve them.",
+        "NSRemovableVolumesUsageDescription": "Snail Wrangler reads your media library to propose how to tidy it, and moves folders only when you approve them.",
+        "NSDocumentsFolderUsageDescription": "Snail Wrangler reads your media library to propose how to tidy it, and moves folders only when you approve them.",
+        "NSDesktopFolderUsageDescription": "Snail Wrangler reads your media library to propose how to tidy it, and moves folders only when you approve them.",
+        "NSDownloadsFolderUsageDescription": "Snail Wrangler reads your media library to propose how to tidy it, and moves folders only when you approve them."
+      }
     },
     "win": {
       "target": [

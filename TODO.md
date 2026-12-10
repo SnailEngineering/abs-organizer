@@ -323,10 +323,10 @@ packaging are folded into Phase 10 instead of being listed twice.
       `build/entitlements.mac.plist` (Electron needs `allow-jit` and
       `allow-unsigned-executable-memory` under the hardened runtime), `hardenedRuntime: true`,
       `notarize` with the team id, and keep the Apple credentials in the environment, never the repo
-- [ ] **macOS privacy prompts.** The whole app is reading `/Volumes`. Add
-      `NSNetworkVolumesUsageDescription` and `NSRemovableVolumesUsageDescription` (and the
-      Documents/Desktop/Downloads strings) under `mac.extendInfo`, then check on a clean Mac that
-      the prompt appears and that a denial gives a readable error rather than an empty scan
+- [ ] **macOS privacy prompts.** The whole app is reading `/Volumes`. The usage strings
+      (network and removable volumes, Documents, Desktop, Downloads) are in `mac.extendInfo` now.
+      Still to do: check on a clean Mac, with a signed build, that the prompt appears and that a
+      denial gives a readable error rather than an empty scan
 - [ ] **Windows signing.** Unsigned NSIS installers hit SmartScreen. Decide on a certificate (or
       Azure Trusted Signing, which electron-builder 26 supports) before the first public build
 - [ ] **Linux.** Launch the AppImage on Ubuntu 24.04: its AppArmor restriction on unprivileged user
