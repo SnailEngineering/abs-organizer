@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, nativeTheme, safeStorage, session, shell } = require('electron')
+const { app, BrowserWindow, Menu, dialog, nativeTheme, safeStorage, session, shell } = require('electron')
 const path = require('path')
 const { registerHandlers } = require('./ipc')
 const settingsRepo = require('./db/repo/settings')
@@ -11,6 +11,7 @@ const secrets = require('./secrets')
 const { sealStoredCredentials } = require('./session')
 const { importLegacyJson } = require('./db/import-json')
 const { allowedNavigation } = require('./navigation')
+const { menuTemplate } = require('./menu')
 
 const isDev = !app.isPackaged
 const INDEX_PATH = path.join(__dirname, '../../dist/index.html')
@@ -145,6 +146,9 @@ async function start() {
   }
 
   applySecurityPolicy()
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({
+    appName: app.name, isDev, openExternal: url => shell.openExternal(url),
+  })))
   const themeSetting = () => settingsRepo.get(db, 'theme', 'system')
   const background = () => backgroundFor(themeSetting(), nativeTheme.shouldUseDarkColors)
 

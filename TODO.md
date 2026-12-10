@@ -337,7 +337,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       exercises: the renderer's module script loading from `file://`, the header CSP, and
       `music-metadata` arriving through a dynamic `import()` from inside `app.asar`. Scan a small
       music fixture in a `--dir` build and confirm tags are read
-- [ ] **App menu.** With no menu set, the default one ships, including Toggle Developer Tools and a
+- [x] **App menu.** With no menu set, the default one ships, including Toggle Developer Tools and a
       Reload that, after any accidental navigation, reloads the wrong page. Set a minimal menu
 - [ ] **Auto-update: decide, and say so.** There is none. If 0.2.0 ships without it, the README
       should say updates are manual
