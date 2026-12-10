@@ -90,6 +90,9 @@ segments; the media type supplies the tokens and what one item is worth to each:
   in library settings exists so that is seen before it is saved
 - Values are sanitized twice: once on their own, and again once the segment is assembled. A
   separator arriving through a hand-typed ASIN can never become a directory boundary
+- A segment with nothing optional in it that still renders empty is **refused**, not dropped:
+  dropping it would file the item a level up. The scan reports it as `layout_unfillable`, and
+  `validate` refuses a `?` in the last segment, which is the item itself
 
 A media type declares `templates` (presets) and `tokens` (what a pattern may use, with the fallback
 for an empty value). `library.layout` holds a preset id or a pattern of the user's own;
@@ -317,9 +320,9 @@ copying between drives that mangled the path. So:
   title needs nothing from anybody — and that is the only reason a library of eighteen thousand
   tracks ever finishes, since one request a second would be five hours
 - **Tags are read during the scan**, not after it. `classifyAll` is awaited and reports progress for
-  exactly this reason; eight reads are in flight at a time (`src/main/pool.js`), which is
-  deliberately *not* the global `concurrency` setting — that one is about a provider's rate limit
-  and is quite properly 1
+  exactly this reason; eight reads are in flight at a time (`src/main/pool.js`). That has nothing
+  to do with a provider's rate limit, which each provider client sets for itself and which is
+  properly one request at a time
 - **Classification is an album-level question wearing a track's clothes.** Whether a record is a
   compilation, a box set or a live album is invisible in one track and obvious in twenty of them
   agreeing or disagreeing about who they are by, so tracks are grouped by the folder they share
@@ -397,7 +400,7 @@ The renderer never holds a library. It asks for a page (`items:page`), the filte
 (`items:counts`) and the duplicate groups (`items:duplicates`), and bulk selection is one statement
 (`items:approve-matching`). The filters live in `src/main/filters.js` as SQL fragments — the same
 fragment answers a tab's count and its list, so the two cannot disagree. Every handler that touches
-library state takes a library id; global settings (theme, concurrency) live in `app_setting` and
+library state takes a library id; global settings (the theme) live in `app_setting` and
 per-library settings in `library.options` — which fields those are is declared by the media type,
 so the Audible region and a TMDB key are rendered by the same component and neither the add flow
 nor the settings screen knows what an audiobook library wants.

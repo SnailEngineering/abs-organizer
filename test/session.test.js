@@ -54,11 +54,10 @@ const books = (db, scanId, root = ROOT) =>
 
 test('session: global settings are the app\'s, and have defaults', () => {
   const db = fresh()
-  assert.deepEqual(session.globalSettings(db), { theme: 'system', concurrency: 1 })
+  assert.deepEqual(session.globalSettings(db), { theme: 'system' })
 
   session.saveGlobalSettings(db, { theme: 'dark' })
   assert.equal(session.globalSettings(db).theme, 'dark')
-  assert.equal(session.globalSettings(db).concurrency, 1, 'the rest keep their defaults')
   db.close()
 })
 
@@ -66,8 +65,8 @@ test('session: a key that is not a global setting is refused, not stored', () =>
   // The region and the root belong to a library. Letting them leak into the
   // global store is how a second library would inherit the first one's.
   const db = fresh()
-  session.saveGlobalSettings(db, { region: 'uk', libraryPath: '/somewhere' })
-  assert.deepEqual(session.globalSettings(db), { theme: 'system', concurrency: 1 })
+  session.saveGlobalSettings(db, { region: 'uk', libraryPath: '/somewhere', concurrency: 4 })
+  assert.deepEqual(session.globalSettings(db), { theme: 'system' })
   db.close()
 })
 

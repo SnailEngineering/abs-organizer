@@ -16,9 +16,9 @@ const { albumKeyOf, artistFolderOf } = require('./detect')
 
 // How many tag reads are in flight at once. Local file I/O over a mount that
 // may be a NAS: one at a time wastes the round trip, and a hundred at once
-// makes the mount the bottleneck instead of the disk. Deliberately not the
-// global `concurrency` setting, which is about being polite to a provider's
-// rate limit and is quite properly 1.
+// makes the mount the bottleneck instead of the disk. Unrelated to a
+// provider's rate limit, which is one request at a time and lives in the
+// provider's client.
 const TAG_READ_CONCURRENCY = 8
 
 // What a folder full of "Various Artists" is called, in every language of

@@ -11,7 +11,7 @@ const secrets = require('./secrets')
 // Library and scan state, and the translation between a database row and the
 // object shape the renderer works in.
 //
-// Settings are split in two. Global settings — theme, concurrency — belong to
+// Settings are split in two. Global settings — the theme — belong to
 // the app and live in `app_setting`. Everything else is a property of one
 // library: its root, and whatever its media type declares it needs — an Audible
 // region, a TMDB key. Those live in `library.options`, so a second library
@@ -24,9 +24,12 @@ const secrets = require('./secrets')
 const MEDIA_TYPE = 'audiobooks'
 const ACTIVE_LIBRARY = 'active_library_id'
 
+// There was once a `concurrency` setting here too. Nothing ever read it: how
+// fast a provider may be asked is the provider client's own rate limiter, set
+// from that provider's published policy, not something to offer a user who
+// could only get the app blocked by raising it.
 const GLOBAL_DEFAULTS = {
   theme: 'system',
-  concurrency: 1,
 }
 
 function globalSettings(db) {

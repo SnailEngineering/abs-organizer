@@ -22,7 +22,7 @@ const on = channel => callback => {
 }
 
 contextBridge.exposeInMainWorld('electron', {
-  // Global settings: theme, concurrency. Per-library settings live on the
+  // Global settings: the theme. Per-library settings live on the
   // library itself.
   getSettings: () => invoke('settings:get'),
   saveSettings: patch => invoke('settings:set', patch),

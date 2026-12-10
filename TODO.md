@@ -300,7 +300,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       (`SummaryView.jsx:78`, `LibraryView.jsx:323`).
 - [ ] **[UX] The TMDB key's help text names themoviedb.org but does not link to it.** The window
       already routes `https:` links to the browser; give the setting a link.
-- [ ] **[Reliability] The global `concurrency` setting is stored and never read**
+- [x] **[Reliability] The global `concurrency` setting is stored and never read**
       (`session.js:28`). Remove it, or wire it to something, and update CLAUDE.md either way.
 
 ---

@@ -38,11 +38,11 @@ function seed(db, { rootPath = '/Volumes/NAS/Audiobooks' } = {}) {
 test('settings: values round-trip as JSON, not as strings', () => {
   const db = fresh()
   settings.set(db, 'theme', 'dark')
-  settings.set(db, 'concurrency', 4)
+  settings.set(db, 'some_number', 4)
   settings.set(db, 'flags', { beta: true })
 
   assert.equal(settings.get(db, 'theme'), 'dark')
-  assert.equal(settings.get(db, 'concurrency'), 4)
+  assert.equal(settings.get(db, 'some_number'), 4)
   assert.deepEqual(settings.get(db, 'flags'), { beta: true })
   assert.equal(settings.get(db, 'missing', 'fallback'), 'fallback')
   assert.equal(settings.has(db, 'theme'), true)

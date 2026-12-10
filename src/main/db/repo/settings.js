@@ -1,7 +1,7 @@
 const { json, parseJson } = require('../index')
 
 // Global key/value settings — the ones that belong to the app rather than to
-// any one library (theme, concurrency, migration markers). Per-library
+// any one library (theme, migration markers). Per-library
 // settings live in `library.options`.
 
 function get(db, key, fallback = null) {
