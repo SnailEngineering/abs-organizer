@@ -42,7 +42,6 @@ contextBridge.exposeInMainWorld('electron', {
   addLibrary: options => invoke('libraries:add', options),
   // Forgets the library. Never touches a file on disk.
   removeLibrary: libraryId => invoke('libraries:remove', libraryId),
-  ensureLibrary: options => invoke('libraries:ensure', options),
   updateLibrary: (libraryId, patch) => invoke('libraries:update', libraryId, patch),
   previewLayout: (libraryId, layout) => invoke('layout:preview', libraryId, layout),
 

@@ -105,19 +105,40 @@ function registerHandlers(windowFor, db) {
   ipcMain.handle('libraries:cards', () =>
     session.libraryCards(db, { isScanning: id => enrichments.has(id) }))
 
-  ipcMain.handle('libraries:ensure', (_, { rootPath, mediaType, options } = {}) =>
-    session.ensureLibrary(db, rootPath, { mediaType, options }))
-  ipcMain.handle('libraries:update', (_, libraryId, patch) => {
+  // What the renderer may change about a library, and nothing else. A media
+  // type is what a library *is* — its scans, filters and cache all hang off
+  // it — so it is never edited, and `archivedAt` is not a settings field. An
+  // option the type does not declare has no screen to have come from.
+  function editablePatch(library, patch) {
+    const out = {}
+    for (const key of ['name', 'rootPath', 'layout']) {
+      if (patch?.[key] !== undefined) out[key] = patch[key]
+    }
+    if (patch?.options !== undefined) {
+      const declared = new Set((mediaTypes.get(library.mediaType)?.settings ?? []).map(s => s.id))
+      out.options = Object.fromEntries(
+        Object.entries(patch.options ?? {}).filter(([key]) => declared.has(key))
+      )
+    }
+    return out
+  }
+
+  ipcMain.handle('libraries:update', (_, libraryId, requested) => {
+    const current = session.libraryOr(db, libraryId)
+    if (!current || libraryId == null) throw new Error('That library no longer exists.')
+    if (requested?.mediaType !== undefined && requested.mediaType !== current.mediaType) {
+      throw new Error("A library's media type can't be changed. Add a new library for the other type.")
+    }
+    let patch = editablePatch(current, requested)
     // A new root gets the same checks the add flow gives one, in words — not
     // the database's "UNIQUE constraint failed" when the folder is already a
     // library of this type.
-    if (patch?.rootPath !== undefined) {
-      const library = session.libraryOr(db, libraryId)
+    if (patch.rootPath !== undefined) {
       const rootPath = String(patch.rootPath ?? '').trim()
-      if (library && rootPath !== library.rootPath) {
-        const check = inspectRoot(rootPath, library.mediaType)
+      if (rootPath !== current.rootPath) {
+        const check = inspectRoot(rootPath, current.mediaType)
         if (!check.ok) throw new Error(check.reason)
-        if (check.existing && check.existing.id !== library.id) {
+        if (check.existing && check.existing.id !== current.id) {
           throw new Error(`That folder is already the "${check.existing.name}" library.`)
         }
         patch = { ...patch, rootPath }
@@ -126,13 +147,12 @@ function registerHandlers(windowFor, db) {
     // A layout reaches the database only once it is known to render. Saving a
     // pattern that throws would break every proposal on the next scan, with
     // nothing on screen to say why.
-    if (patch?.layout !== undefined && patch.layout !== null) {
-      const library = session.libraryOr(db, libraryId)
-      const type = mediaTypes.get(library?.mediaType)
+    if (patch.layout !== undefined && patch.layout !== null) {
+      const type = mediaTypes.get(current.mediaType)
       const check = templates.validate(mediaTypes.patternFor(type, patch.layout), type?.tokens ?? [])
       if (!check.ok) throw new Error(check.error)
     }
-    return session.updateLibrary(db, libraryId, patch)
+    return session.updateLibrary(db, current.id, patch)
   })
 
   // What a layout would do to this library, against real items from its newest

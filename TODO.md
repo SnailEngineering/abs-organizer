@@ -267,7 +267,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [x] **[Reliability] `cache:stats` and `cache:clear` throw `ReferenceError: PROVIDER is not
       defined`** for a library id that no longer exists (`ipc.js:956`). *Verified.* Fix: return
       empty stats.
-- [ ] **[Security] The IPC surface trusts the renderer more than it needs to.** `libraries:update`
+- [x] **[Security] The IPC surface trusts the renderer more than it needs to.** `libraries:update`
       writes `rootPath` and even `mediaType` with no main-side check (`ipc.js:91-102`,
       `db/repo/libraries.js:50-56`); `libraries:ensure` creates a library without `inspectRoot` and
       nothing in the renderer calls it (`preload.js:36`). Fix: drop `ensure` from the bridge,

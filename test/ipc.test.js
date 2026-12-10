@@ -1601,6 +1601,32 @@ test('ipc: moving a root onto another library of the same type says so, in words
   db.close()
 })
 
+test('ipc: a library update changes only what the settings screen can', async () => {
+  const { db, invoke } = harness()
+  const root = tempDir('patch')
+  const { library } = await invoke('libraries:add', { mediaType: 'movies', rootPath: root, options: { tmdbApiKey: 'k' } })
+
+  await assert.rejects(invoke('libraries:update', library.id, { mediaType: 'audiobooks' }), /media type can't be changed/)
+  const kept = await invoke('libraries:update', library.id, {
+    mediaType: 'movies', archivedAt: '2026-01-01', name: 'Films',
+    options: { foldFlatFiles: true, smuggled: 'x' },
+  })
+  assert.equal(kept.name, 'Films')
+  assert.equal(kept.mediaType, 'movies')
+  const stored = require('../src/main/db/repo/libraries').get(db, library.id)
+  assert.equal(stored.archivedAt ?? null, null, 'not a settings field')
+  assert.equal(stored.options.foldFlatFiles, true)
+  assert.equal(stored.options.smuggled, undefined, 'an undeclared option has nowhere to have come from')
+  await assert.rejects(invoke('libraries:update', 9999, { name: 'x' }), /no longer exists/)
+  db.close()
+})
+
+test('ipc: the bridge has no way to create a library without the add flow\'s checks', async () => {
+  const { db } = harness()
+  assert.equal(handlers.has('libraries:ensure'), false)
+  db.close()
+})
+
 // --- the plan export ------------------------------------------------------------
 
 test('ipc: a plan export has the type\'s own columns, not an audiobook\'s', async () => {
