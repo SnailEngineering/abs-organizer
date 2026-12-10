@@ -82,7 +82,14 @@ export default function SummaryView({ results, batchId, libraryId, remainingIssu
         <div className="undo-result">
           Reverted {undoResults.filter(r => r.status === 'undone').length} of {undoResults.length} moves.
           {undoResults.some(r => r.status !== 'undone') && (
-            <small> Some moves couldn't be reverted — see moves.log.</small>
+            <div className="failures">
+              {undoResults.filter(r => r.status !== 'undone').map((r, i) => (
+                <div key={i} className="failure-row">
+                  <code title={r.relFrom}>{r.relFrom ?? 'unknown path'}</code>
+                  <span>{r.reason ?? 'not reverted'}</span>
+                </div>
+              ))}
+            </div>
           )}
           {undoResults.some(r => r.journalError) && (
             <small> Some reverts could not be written to moves.log, so history may still list them as moved.</small>

@@ -1087,9 +1087,18 @@ function registerHandlers(windowFor, db) {
   // the scan meant history went blank the moment the scan was cleared —
   // including immediately after an undo, which used to clear it — so a full log
   // on disk reported "no moves have been performed yet".
+  // Paths as the History screen shows them: relative to the library, which is
+  // what anyone reading "what moved where" recognises.
+  const relativeTo = root => p => (p ? path.relative(root, p) : null)
+
   ipcMain.handle('history:list', (_, libraryId) => {
     const library = session.libraryOr(db, libraryId)
-    return library ? history.listBatches(library.rootPath) : []
+    if (!library) return []
+    const rel = relativeTo(library.rootPath)
+    return history.listBatches(library.rootPath).map(b => ({
+      ...b,
+      entries: b.entries.map(e => ({ ...e, relFrom: rel(e.from), relTo: rel(e.to) })),
+    }))
   })
 
   ipcMain.handle('history:plan-undo', (_, libraryId, batchId) => {
@@ -1146,7 +1155,10 @@ function registerHandlers(windowFor, db) {
       })))
     }
 
-    return results
+    // Which way each one was going, in the library's own terms, so a partial
+    // undo can say which moves stayed put and why.
+    const rel = relativeTo(libraryPath)
+    return results.map(r => ({ ...r, relFrom: rel(r.entry?.to), relTo: rel(r.entry?.from) }))
   })
 }
 

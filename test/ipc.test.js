@@ -1645,6 +1645,30 @@ test('ipc: the bridge has no way to create a library without the add flow\'s che
   db.close()
 })
 
+test('ipc: history says what moved where, in the library\'s own terms', async () => {
+  const { db, invoke } = harness()
+  const root = tempDir('hist')
+  const executor = require('../src/main/executor')
+  const from = path.join(root, 'Books', 'Warbreaker')
+  const to = path.join(root, 'Brandon Sanderson', 'Warbreaker')
+  fs.mkdirSync(from, { recursive: true })
+  const { library } = await invoke('libraries:add', { mediaType: 'audiobooks', rootPath: root })
+  const batchId = executor.planBatch(root, [{ path: from, proposedPath: to }])
+  await executor.moveFolder({ path: from, proposedPath: to }, root, batchId)
+
+  const [batch] = await invoke('history:list', library.id)
+  assert.equal(batch.entries[0].relFrom, path.join('Books', 'Warbreaker'))
+  assert.equal(batch.entries[0].relTo, path.join('Brandon Sanderson', 'Warbreaker'))
+
+  // Something now sits where the book came from, so it cannot go back.
+  fs.mkdirSync(from, { recursive: true })
+  const [failed] = await invoke('history:undo', library.id, batchId)
+  assert.notEqual(failed.status, 'undone')
+  assert.equal(failed.relFrom, path.join('Brandon Sanderson', 'Warbreaker'), 'named where it still is')
+  assert.match(failed.reason, /occupied/)
+  db.close()
+})
+
 // --- the plan export ------------------------------------------------------------
 
 test('ipc: a plan export has the type\'s own columns, not an audiobook\'s', async () => {

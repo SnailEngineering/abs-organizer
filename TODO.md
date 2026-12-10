@@ -290,7 +290,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       `{author}/{asin}` proposes a book with no ASIN as its author folder. Preflight usually refuses
       it as "destination already exists", but not always. Fix: refuse a proposal whose segment count
       is short of the pattern's non-optional segments.
-- [ ] **[UX] History says how many, never what.** A batch row is counts only
+- [x] **[UX] History says how many, never what.** A batch row is counts only
       (`HistoryView.jsx:56-77`), and a partial undo says "Reverted 3 of 5" with no reasons. Fix:
       expandable rows with each move's from/to, and the undo failures listed.
 - [x] **[UX] The add-library flow is not a proper dialog.** No `role="dialog"`, no Escape, and a
