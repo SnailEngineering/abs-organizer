@@ -295,7 +295,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       expandable rows with each move's from/to, and the undo failures listed.
 - [ ] **[UX] The add-library flow is not a proper dialog.** No `role="dialog"`, no Escape, and a
       stray click on the backdrop throws away the whole flow (`AddLibrary.jsx:66-67`).
-- [ ] **[UX] Buttons that say where they don't go.** Summary's "Library config" and the review
+- [x] **[UX] Buttons that say where they don't go.** Summary's "Library config" and the review
       screen's back button ("Back to library config") both go to the home screen
       (`SummaryView.jsx:78`, `LibraryView.jsx:323`).
 - [ ] **[UX] The TMDB key's help text names themoviedb.org but does not link to it.** The window

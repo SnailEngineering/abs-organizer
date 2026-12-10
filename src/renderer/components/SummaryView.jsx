@@ -96,7 +96,7 @@ export default function SummaryView({ results, batchId, libraryId, remainingIssu
             ? `Back to library (${remainingIssues} issue${remainingIssues !== 1 ? 's' : ''} remaining)`
             : 'Back to library'}
         </button>
-        <button onClick={onBack}>Library config</button>
+        <button onClick={onBack}>All libraries</button>
         {canUndo && (
           <ConfirmButton
             onConfirm={handleUndo}

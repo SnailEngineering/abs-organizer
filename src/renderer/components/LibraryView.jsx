@@ -323,7 +323,7 @@ export default function LibraryView({
       )}
       <div className="library-header">
         <div className="library-title-row">
-          <button className="back-btn" onClick={onBack} title="Back to library config" aria-label="Back">←</button>
+          <button className="back-btn" onClick={onBack} title="Back to all libraries" aria-label="Back to all libraries">←</button>
           <div>
             <div className="library-stats">{(total ?? 0).toLocaleString()} {(type?.unit ?? 'items').toLowerCase()}</div>
             <div className="library-sub-stats">
