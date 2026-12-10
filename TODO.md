@@ -101,9 +101,7 @@ quietly bring the bug back.
   hundred episodes of one series cost two requests. `neverBulk` items are excluded from the bulk
   *counts* as well as the bulk actions, or "Select safe fixes (5)" turns out to mean three.
 - **A case-only rename is not a collision.** On a case-insensitive volume both names stat as one
-  entry; preflight and the executor both allow it via `sameEntry`. (Undo does not yet — see below.)
-- **CLAUDE.md drift to fix when it is next edited:** the Movies section still says the scanner asks
-  for `strayFiles`; the hook has been `filesIn` since Phase 8.
+  entry; preflight, the executor and undo all allow it via `sameEntry`.
 
 ---
 
@@ -339,7 +337,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       music fixture in a `--dir` build and confirm tags are read
 - [x] **App menu.** With no menu set, the default one ships, including Toggle Developer Tools and a
       Reload that, after any accidental navigation, reloads the wrong page. Set a minimal menu
-- [ ] **Auto-update: decide, and say so.** There is none. If 0.2.0 ships without it, the README
+- [x] **Auto-update: decide, and say so.** There is none. If 0.2.0 ships without it, the README
       should say updates are manual
 - [ ] Try a real drag of a folder onto the review screen in the running app — the partial scan is
       covered by the ipc and scanner tests but has never been driven by hand

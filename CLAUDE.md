@@ -197,8 +197,9 @@ reported as a move the roles cannot name. Rules:
 - **Extras** (`Featurettes`, `Behind The Scenes`, `Deleted Scenes`, …), samples and trailers are not
   films. A ripped disc (`VIDEO_TS`, `BDMV`) has no video file of its own and the folder above it is
   the film
-- **Loose files** are reported, never proposed: giving a flat film a folder means moving a file,
-  which is `capabilities.renamesFiles` and Phase 7's. The scanner asks each type for `strayFiles`
+- **Loose files** are reported and left alone unless the library turns on `foldFlatFiles` (see
+  File operations): giving a flat film a folder means moving a file. The scanner asks each type's
+  `filesIn` hook which loose files in a folder are items
 
 ## TMDB API
 

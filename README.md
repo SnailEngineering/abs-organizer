@@ -104,8 +104,14 @@ npm install
 npm start
 ```
 
-Needs Node 22 or newer. There are no native modules and no build step beyond `npm install` —
-SQLite comes built into Electron 44's Node runtime.
+Needs Node 22.13 or newer (for `npm test`; the app itself runs on Electron's own Node). There are
+no native modules and no build step beyond `npm install` — SQLite comes built into Electron 44's
+Node runtime. If `npm start` says Electron's binary isn't installed, npm skipped its install
+script; `node node_modules/electron/install.js` fetches it.
+
+There is no auto-update. A new version is installed by hand, the same way as the first: pull and
+`npm install` from a clone, or download the new release. Your libraries, scans and history live in
+the app's data folder and in `moves.log` beside each library, so they carry across.
 
 ```
 npm test        # node --test
