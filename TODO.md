@@ -282,7 +282,7 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [x] **[Security] Tidy the CSP.** The header policy is the one enforced (see Verified facts), but
       `index.html`'s `<meta>` still allows `'unsafe-inline'` scripts and any `https:` image. Make
       them say the same thing so nobody relies on the weaker one.
-- [ ] **[Reliability] Preflight does not check name length.** A long title plus subtitle and ASIN
+- [x] **[Reliability] Preflight does not check name length.** A long title plus subtitle and ASIN
       can pass 255 bytes and fail with `ENAMETOOLONG` mid-batch. Fix: check every proposed segment's
       UTF-8 byte length in preflight.
 - [ ] **[Reliability] A custom layout can render without the item's own folder.** `validate` checks

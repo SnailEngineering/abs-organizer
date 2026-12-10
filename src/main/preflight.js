@@ -168,6 +168,10 @@ function checkFile(proposal, from, to, { libraryPath, capabilities }) {
   // destination is taken would fail halfway through and be rolled back, which
   // is a worse way to find out.
   for (const move of fileMoves({ from, to, sidecars: proposal.sidecars })) {
+    // A subtitle's name is the film's plus its language and flags, so it can
+    // be the one that does not fit.
+    const overlong = overlongName(move.to, libraryPath)
+    if (overlong) return tooLong(overlong)
     if (!fs.existsSync(move.from)) {
       return { ok: false, reason: `${path.basename(move.from)} is no longer there` }
     }
@@ -180,6 +184,24 @@ function checkFile(proposal, from, to, { libraryPath, capabilities }) {
 
   return { ok: true }
 }
+
+// The longest name one folder or file can have: 255 bytes of UTF-8 on APFS,
+// ext4, Btrfs and the SMB shares a NAS exports. A long title with a subtitle,
+// an edition and an id can pass it, and the rename then fails with
+// ENAMETOOLONG halfway through a batch. Asked here instead, of every segment
+// the move would create, in bytes rather than characters, since a title in
+// Japanese is three bytes a character.
+const MAX_NAME_BYTES = 255
+
+function overlongName(to, libraryPath) {
+  const relative = path.relative(libraryPath, to)
+  return relative.split(path.sep).find(segment => Buffer.byteLength(segment, 'utf8') > MAX_NAME_BYTES) ?? null
+}
+
+const tooLong = name => ({
+  ok: false,
+  reason: `name is too long for the filesystem (${Buffer.byteLength(name, 'utf8')} bytes, the limit is ${MAX_NAME_BYTES}): ${name.slice(0, 60)}…`,
+})
 
 function preflight(approved, trusted, libraryPath, { looksLikeItemFolder, capabilities = {} } = {}) {
   if (typeof looksLikeItemFolder !== 'function') {
@@ -216,6 +238,9 @@ function preflight(approved, trusted, libraryPath, { looksLikeItemFolder, capabi
 
     if (destCounts.get(to) > 1) return { ok: false, reason: 'another approved move targets the same destination' }
 
+    const overlong = overlongName(to, libraryPath)
+    if (overlong) return tooLong(overlong)
+
     // What an item *is* decides which checks apply. The kind comes from the
     // scan, not from the caller's say-so about a path.
     return known.kind === 'file'
@@ -224,4 +249,4 @@ function preflight(approved, trusted, libraryPath, { looksLikeItemFolder, capabi
   })
 }
 
-module.exports = { preflight, sameEntry }
+module.exports = { preflight, sameEntry, MAX_NAME_BYTES }

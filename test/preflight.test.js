@@ -383,3 +383,39 @@ test('sameEntry: a case-only difference on one entry is the same entry', () => {
   // Where the volume is case-sensitive, b does not exist, and that is no.
   assert.equal(sameEntry(a, b), fs.existsSync(b))
 })
+
+// --- name length ------------------------------------------------------------
+
+test('preflight: a folder name past 255 bytes is refused before anything moves', () => {
+  const root = tmpRoot()
+  const from = path.join(root, 'Author', 'Book')
+  mkdir(from)
+  const to = path.join(root, 'Author', 'A'.repeat(256))
+  const out = preflight([{ path: from, proposedPath: to }], { items: [{ path: from, proposedPath: to }] }, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /too long.*256 bytes/)
+})
+
+test('preflight: name length is counted in bytes, not characters', () => {
+  const root = tmpRoot()
+  const from = path.join(root, 'Author', 'Book')
+  mkdir(from)
+  // 90 characters, 270 bytes.
+  const to = path.join(root, 'Author', '本'.repeat(90))
+  const out = preflight([{ path: from, proposedPath: to }], { items: [{ path: from, proposedPath: to }] }, root)
+  assert.match(out[0].reason, /270 bytes/)
+
+  const fits = path.join(root, 'Author', '本'.repeat(85))
+  assert.equal(preflight([{ path: from, proposedPath: fits }], { items: [{ path: from, proposedPath: fits }] }, root)[0].ok, true)
+})
+
+test('preflight: a subtitle whose longer name would not fit refuses the whole set', () => {
+  const root = tmpRoot()
+  file(path.join(root, 'film.mkv'))
+  file(path.join(root, 'film.en.forced.srt'))
+  const long = 'T'.repeat(245)
+  const { approved, trusted } = fileMove(root, 'film.mkv', `${long}/${long}.mkv`, ['film.en.forced.srt'])
+  const out = filePreflight(approved, trusted, root)
+  assert.equal(out[0].ok, false)
+  assert.match(out[0].reason, /too long/)
+})
