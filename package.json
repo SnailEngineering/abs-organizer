@@ -4,9 +4,10 @@
   "description": "Organize self-hosted Audiobooks, Movies, TV and Music libraries — see every proposed move before anything touches disk",
   "main": "src/main/index.js",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
+    "prestart": "node scripts/check-electron.js",
     "start": "concurrently -k -n renderer,electron -c cyan,yellow \"npm run dev:renderer\" \"npm run dev:electron\"",
     "dev:renderer": "vite",
     "dev:electron": "wait-on http://localhost:5173 && electron .",

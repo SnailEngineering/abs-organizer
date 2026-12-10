@@ -310,11 +310,11 @@ packaging are folded into Phase 10 instead of being listed twice.
 - [ ] DMG background for the new name
 - [ ] Verify `git clone && npm install && npm start` on a clean machine — the whole point. Two
       things will trip it first:
-  - [ ] `vite.config.js` has `port: 5173` without `strictPort: true`. If 5173 is taken, Vite moves
+  - [x] `vite.config.js` has `port: 5173` without `strictPort: true`. If 5173 is taken, Vite moves
         to 5174 while `wait-on` keeps waiting on 5173 — or worse, connects to whatever is there
-  - [ ] `engines` says `node >= 22`, but `node:sqlite` is only unflagged from 22.13, so `npm test`
+  - [x] `engines` says `node >= 22`, but `node:sqlite` is only unflagged from 22.13, so `npm test`
         fails on an older 22. Say `>=22.13` (or `>=24`, which is what Electron runs)
-  - [ ] npm's install-script approvals can skip Electron's own `install.js`, which is what
+  - [x] npm's install-script approvals can skip Electron's own `install.js`, which is what
         downloads the binary. Bumping Electron here left `node_modules/electron/dist` missing and
         `npm start` broken until `node node_modules/electron/install.js` was run by hand, with no
         error from `npm install`. A fresh clone hitting the same thing fails at the first step.

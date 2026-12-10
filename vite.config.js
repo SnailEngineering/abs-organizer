@@ -21,7 +21,11 @@ export default defineConfig({
   plugins: [react(), cspMeta],
   base: './',
   server: {
+    // `npm start` waits on exactly this port. Without strictPort, Vite moves
+    // to 5174 when 5173 is taken while the Electron half keeps waiting on
+    // 5173 — or connects to whatever else is listening there.
     port: 5173,
+    strictPort: true,
   },
   build: {
     outDir: '../../dist',
