@@ -203,6 +203,17 @@ test('ipc: the cache a library clears is its own provider\'s', async () => {
   db.close()
 })
 
+test('ipc: a library that is gone has an empty cache, and clearing it clears nothing', async () => {
+  const { db, invoke } = harness()
+  const cacheRepo = require('../src/main/db/repo/cache')
+  cacheRepo.forProvider(db, 'tmdb').setById('603', { metadata: { id: 603 } })
+
+  assert.deepEqual(await invoke('cache:stats', 9999), { asinHits: 0, asinMisses: 0, searchHits: 0, searchMisses: 0 })
+  assert.equal(await invoke('cache:clear', 9999), true)
+  assert.equal(cacheRepo.count(db, 'tmdb'), 1, "no other provider's cache is touched")
+  db.close()
+})
+
 test('ipc: changing the theme moves the window background with it', async () => {
   const { db, win, invoke } = harness()
   assert.equal((await invoke('settings:set', { theme: 'light' })).theme, 'light')

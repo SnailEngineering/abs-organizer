@@ -1009,13 +1009,25 @@ function registerHandlers(windowFor, db) {
   // The cache is namespaced by provider, and which provider a library uses is
   // a property of its media type — so clearing one library's cache leaves
   // another type's lookups alone.
+  // A library that has gone (removed in another window, say) has no
+  // provider, and an empty answer is the truthful one. Falling through to
+  // `clear(db, null)` would have emptied every provider's cache.
   const providerFor = libraryId => {
     const library = session.libraryOr(db, libraryId)
-    return mediaTypes.get(library?.mediaType)?.provider ?? PROVIDER
+    return mediaTypes.get(library?.mediaType)?.provider ?? null
   }
 
-  ipcMain.handle('cache:stats', (_, libraryId) => cacheRepo.stats(db, providerFor(libraryId)))
-  ipcMain.handle('cache:clear', (_, libraryId) => { cacheRepo.clear(db, providerFor(libraryId)); return true })
+  ipcMain.handle('cache:stats', (_, libraryId) => {
+    const provider = providerFor(libraryId)
+    return provider
+      ? cacheRepo.stats(db, provider)
+      : { asinHits: 0, asinMisses: 0, searchHits: 0, searchMisses: 0 }
+  })
+  ipcMain.handle('cache:clear', (_, libraryId) => {
+    const provider = providerFor(libraryId)
+    if (provider) cacheRepo.clear(db, provider)
+    return true
+  })
 
   // --- history -------------------------------------------------------------
 

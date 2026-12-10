@@ -264,7 +264,7 @@ packaging are folded into Phase 10 instead of being listed twice.
       Mac — is left behind. It also climbs only two levels, so a track moved out of
       `Artist/Album/CD1/` leaves an empty `Artist/`. Fix: ignore that junk list when deciding
       "empty", and prune up to the type's role depth.
-- [ ] **[Reliability] `cache:stats` and `cache:clear` throw `ReferenceError: PROVIDER is not
+- [x] **[Reliability] `cache:stats` and `cache:clear` throw `ReferenceError: PROVIDER is not
       defined`** for a library id that no longer exists (`ipc.js:956`). *Verified.* Fix: return
       empty stats.
 - [ ] **[Security] The IPC surface trusts the renderer more than it needs to.** `libraries:update`
